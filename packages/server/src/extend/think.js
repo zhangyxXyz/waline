@@ -1,31 +1,74 @@
-const IP2Region = require('ip2region').default;
+const fs = require('node:fs');
+const { isIP } = require('node:net');
+
+const LegacyIP2Region = require('ip2region').default;
+const { IP2Region } = require('ip2region-xdb/node');
 const parser = require('ua-parser-js');
 const { formatRegion } = require('../service/region-format.js');
 const regionDatabase = require('../service/region-database.js');
 
 const preventMessage = 'PREVENT_NEXT_PROCESS';
 
-// Cached IP2Region instance using IIFE closure pattern
-// Instance is created on first access and reused for all subsequent calls
-const getIP2RegionInstance = (() => {
-  let instance = null;
-  let loadedFile;
+// Field layout of the bundled ip2region XDB data,
+// it is required when opening a custom XDB database.
+const IP2REGION_FIELDS = ['country_name', 'region_name', 'city_name', 'isp', 'country_code'];
 
-  // oxlint-disable-next-line react/function-component-definition
-  return () => {
-    const ipv4db = regionDatabase.activeFile();
-    if (!instance || loadedFile !== ipv4db) {
-      const next = new IP2Region({
-        ipv4db,
-        ipv6db: process.env.IP2REGION_DB_V6,
-      });
-      instance = next;
-      loadedFile = ipv4db;
-    }
+const parseDatabaseFormat = (data) => {
+  // IPIP databases start with a big-endian metadata length followed by JSON metadata.
+  if (data.length > 5) {
+    const metadataSize = data.readUInt32BE(0);
 
-    return instance;
+    if (metadataSize > 0 && metadataSize + 4 < data.length && data[4] === 0x7b) return 'ipip';
+  }
+
+  // ip2region XDB structure 2 (IPv4) and 3 (IPv4/IPv6).
+  if (data.length > 4 && data.readUInt16LE(2) === 1) {
+    const structure = data.readUInt16LE(0);
+
+    if (structure === 2 || structure === 3) return 'xdb';
+  }
+
+  return null;
+};
+
+const normalizeResult = (result) =>
+  result && {
+    country: result.country?.name,
+    province: result.subdivisions?.[0]?.name,
+    city: result.city?.name,
+    isp: result.isp,
   };
-})();
+
+// The dashboard manages legacy IPv4 .db files. Environment overrides can also
+// supply upstream XDB and IPIP databases, independently for each address family.
+const createReader = (family, file) => {
+  const data = file && fs.readFileSync(file);
+  const format = data && parseDatabaseFormat(data);
+
+  if (file && !format) {
+    const legacy = new LegacyIP2Region(
+      family === 4 ? { ipv4db: file, disableIpv6: true } : { ipv6db: file },
+    );
+    return (ip) => legacy.search(ip);
+  }
+
+  const database = format === 'xdb' ? { format, data, fields: IP2REGION_FIELDS } : { format, data };
+  const reader = new IP2Region(
+    file ? { databases: { [family]: database } } : { families: [family] },
+  );
+  return (ip) => normalizeResult(reader.lookup(ip));
+};
+
+const readers = new Map();
+const getReader = (family) => {
+  const file = family === 4 ? regionDatabase.activeFile() : process.env.IP2REGION_DB_V6;
+  const cached = readers.get(family);
+  if (cached && cached.file === file) return cached.lookup;
+
+  const lookup = createReader(family, file);
+  readers.set(family, { file, lookup });
+  return lookup;
+};
 
 const OS_VERSION_MAP = {
   Windows: {
@@ -73,15 +116,17 @@ module.exports = {
           return Promise.resolve();
         }
 
-        return promises[idx].then((data) => {
-          ret[idx] = data;
-          count += 1;
-          if (count === promises.length) {
-            resolve(ret);
-          }
+        return promises[idx]
+          .then((data) => {
+            ret[idx] = data;
+            count += 1;
+            if (count === promises.length) {
+              resolve(ret);
+            }
 
-          return runTask();
-        }, reject);
+            return runTask();
+          })
+          .catch(reject);
       };
 
       for (let i = 0; i < taskNum; i++) {
@@ -90,19 +135,19 @@ module.exports = {
     });
   },
   async ip2region(ip, { depth = 1, level, country = false } = {}) {
-    if (!ip) return '';
+    if (typeof ip !== 'string') return '';
+    const addressText = ip.replace(/^::ffff:(?=\d+\.)/iu, '');
+    const family = isIP(addressText);
+    if (!family) return '';
 
     try {
-      const res = getIP2RegionInstance().search(ip);
+      const res = getReader(family)(addressText);
 
-      if (!res) {
-        return '';
-      }
-
+      if (!res) return '';
       if (level) return formatRegion(res, { level, country });
 
       const { province, city, isp } = res;
-      const address = [...new Set([province, city, isp].filter(Boolean))];
+      const address = [...new Set([province || res.country, city, isp].filter(Boolean))];
       return address.slice(0, depth).join(' ');
     } catch (err) {
       console.log(err);

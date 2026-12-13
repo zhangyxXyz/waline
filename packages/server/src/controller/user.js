@@ -2,68 +2,32 @@ const BaseRest = require('./rest.js');
 const dashboard = require('../service/dashboard-settings.js');
 const badgeColors = require('../service/badge-colors.js');
 
+const formatUser = ({ password: _password, '2fa': _secret, ...user }) => ({
+  ...user,
+  labelColors: badgeColors.read(user.objectId, user.label),
+});
+
 module.exports = class UserController extends BaseRest {
-  constructor(...args) {
-    super(...args);
-    this.modelInstance = this.getModel('Users');
-  }
+  getAction() {
+    this.ctx.set('Cache-Control', 'private, no-store');
+    const input = this.get();
+    const admin = this.ctx.state.userInfo?.type === 'administrator';
 
-  async getAction() {
-    const { page, pageSize, email } = this.get();
-    const { userInfo } = this.ctx.state;
+    if (!admin && !dashboard.allowed(this.ctx.state.userInfo)) return this.success([]);
 
-    if (think.isEmpty(userInfo) || userInfo.type !== 'administrator') {
-      if (!dashboard.allowed(userInfo)) return this.success([]);
-      const users = await this.getUsersListByCount();
+    return this.runCore(
+      async (core, ctx) => {
+        if (!admin) return core.user.list(input, ctx);
+        if (input.email) {
+          const user = await core.user.get(input, ctx);
+          return user && formatUser(user);
+        }
 
-      return this.success(users);
-    }
-
-    if (email) {
-      const user = await this.modelInstance.select({ email });
-
-      if (think.isEmpty(user)) {
-        return this.success();
-      }
-
-      return this.success({
-        ...user[0],
-        labelColors: badgeColors.read(user[0].objectId, user[0].label),
-      });
-    }
-
-    const count = await this.modelInstance.count({});
-    const users = await this.modelInstance.select(
-      {},
-      {
-        desc: 'createdAt',
-        limit: pageSize,
-        offset: Math.max((page - 1) * pageSize, 0),
+        const users = await core.user.list(input, ctx);
+        return { ...users, data: users.data.map(formatUser) };
       },
+      { publicOnly: !admin },
     );
-
-    const formatUsers = await Promise.all(
-      users.map(async (user) => {
-        user.avatar ||= await think.service('avatar').stringify({
-          mail: user.email,
-          nick: user.nick,
-          link: user.url,
-        });
-
-        return {
-          ...user,
-          labelColors: badgeColors.read(user.objectId, user.label),
-          avatar: user.avatar,
-        };
-      }),
-    );
-
-    return this.success({
-      page,
-      totalPages: Math.ceil(count / pageSize),
-      pageSize,
-      data: formatUsers,
-    });
   }
 
   async postAction() {
@@ -71,261 +35,39 @@ module.exports = class UserController extends BaseRest {
     if (!registration.registration || !registration.email) {
       return this.ctx.throw(403, this.locale('Registration is closed'));
     }
-    const data = this.post('display_name,email,url,password');
-    const resp = await this.modelInstance.select({
-      email: data.email,
-    });
 
-    if (!think.isEmpty(resp) && !resp[0].type.startsWith('verify:')) {
-      return this.fail(this.locale('USER_EXIST'));
-    }
-
-    const count = await this.modelInstance.count();
-
-    const { SITE_NAME } = process.env;
-    const smtpSettings = require('../service/smtp-settings.js');
-    const hasMailService = smtpSettings.enabled();
-
-    const token = Array.from({ length: 4 }, () => Math.round(Math.random() * 9)).join('');
-    const normalType = hasMailService
-      ? `verify:${token}:${Date.now() + 1 * 60 * 60 * 1000}`
-      : 'guest';
-
-    data.password = this.hashPassword(data.password);
-    data.type = think.isEmpty(count) ? 'administrator' : normalType;
-
-    // oxlint-disable-next-line unicorn/prefer-ternary
-    if (think.isEmpty(resp)) {
-      await this.modelInstance.add(data);
-    } else {
-      await this.modelInstance.update(data, { email: data.email });
-    }
-
-    if (!/^verify:/iu.test(data.type)) {
-      return this.success();
-    }
-
-    try {
-      const notify = this.service('notify', this);
-      const apiUrl = think.buildUrl(`${this.ctx.serverURL}/verification`, {
-        token,
-        email: data.email,
-      });
-
-      await notify.transporter.sendMail({
-        from: smtpSettings.from(),
-        to: data.email,
-        subject: this.locale('[{{name | safe}}] Registration Confirm Mail', {
-          name: SITE_NAME || 'Waline',
-        }),
-        html: this.locale(
-          'Please click <a href="{{url}}">{{url}}<a/> to confirm registration, the link is valid for 1 hour. If you are not registering, please ignore this email.',
-          { url: apiUrl },
-        ),
-      });
-    } catch (err) {
-      console.log(err);
-
-      return this.fail(
-        this.locale(
-          'Registration confirm mail send failed, please {%- if isAdmin -%}check your mail configuration{%- else -%}check your email address and contact administrator{%- endif -%}.',
-          { isAdmin: think.isEmpty(count) },
-        ),
-      );
-    }
-
-    return this.success({ verify: true });
+    return this.runCore(
+      (core, ctx) => core.user.register(this.post('display_name,email,url,password'), ctx),
+      { registration: true },
+    );
   }
 
   async putAction() {
-    const { display_name, url, avatar, password, type, label, email, labelColors } = this.post();
-    const { objectId } = this.ctx.state.userInfo;
-    const twoFactorAuth = this.post('2fa');
-
-    const updateData = {};
+    const data = this.post();
+    const { label, labelColors } = data;
+    const { userInfo, oauthServices } = this.ctx.state;
     if (label !== undefined || labelColors !== undefined) {
-      if (this.ctx.state.userInfo.type !== 'administrator') return this.ctx.throw(403);
+      if (userInfo.type !== 'administrator') return this.ctx.throw(403);
       if (typeof label !== 'string' || label.length > 100) return this.ctx.throw(400);
       if (labelColors !== undefined) badgeColors.validate(labelColors);
     }
 
-    if (this.id && type) {
-      updateData.type = type;
+    // Only OAuth may create a binding and only the 2FA endpoint may verify a secret.
+    for (const { name } of oauthServices) {
+      if (data[name] !== undefined && data[name] !== '') return this.ctx.throw(403);
     }
+    if (data['2fa'] !== undefined && data['2fa'] !== '') return this.ctx.throw(403);
+    if (data.password !== undefined && !data.password) return this.ctx.throw(400);
 
-    if (think.isString(label)) {
-      updateData.label = label;
-    }
-
-    if (email) {
-      const user = await this.modelInstance.select({
-        email,
-        objectId: ['!=', this.id || objectId],
-      });
-
-      if (!think.isEmpty(user)) {
-        return this.fail();
-      }
-
-      updateData.email = email;
-    }
-
-    if (display_name) {
-      updateData.display_name = display_name;
-    }
-
-    if (url) {
-      updateData.url = url;
-    }
-
-    if (avatar) {
-      updateData.avatar = avatar;
-    }
-
-    if (password) {
-      updateData.password = this.hashPassword(password);
-    }
-
-    if (think.isString(twoFactorAuth)) {
-      updateData['2fa'] = twoFactorAuth;
-    }
-
-    const socials = this.ctx.state.oauthServices.map(({ name }) => name);
-
-    socials.forEach((social) => {
-      const nextSocial = this.post(social);
-
-      if (think.isString(nextSocial)) {
-        // Only OAuth may create a binding. Profile updates may remove one.
-        if (nextSocial !== '') return this.ctx.throw(403);
-        updateData[social] = nextSocial;
+    return this.runCore(async (core, ctx) => {
+      await core.user.update({ objectId: this.id || undefined, data }, ctx);
+      if (labelColors !== undefined || label === '') {
+        badgeColors.save(this.id || userInfo.objectId, label, labelColors ?? {});
       }
     });
-
-    if (think.isEmpty(updateData)) {
-      return this.success();
-    }
-
-    await this.modelInstance.update(updateData, {
-      objectId: this.id || objectId,
-    });
-    if (labelColors !== undefined || label === '') {
-      badgeColors.save(this.id || objectId, label, labelColors ?? {});
-    }
-
-    return this.success();
   }
 
-  async deleteAction() {
-    const users = await this.modelInstance.select({
-      objectId: this.id,
-    });
-
-    if (think.isEmpty(users)) {
-      return this.fail();
-    }
-
-    const [user] = users;
-    const isVerifyUser = /^verify:/iu.test(user.type);
-
-    // oxlint-disable-next-line unicorn/prefer-ternary
-    if (isVerifyUser) {
-      await this.modelInstance.delete({ objectId: this.id });
-    } else {
-      await this.modelInstance.update({ type: 'banned' }, { objectId: this.id });
-    }
-
-    return this.success();
-  }
-
-  async getUsersListByCount() {
-    const { pageSize } = this.get();
-    const commentModel = this.getModel('Comment', { publicOnly: true });
-    const counts = await commentModel.count(
-      {
-        status: ['NOT IN', ['waiting', 'spam']],
-      },
-      {
-        group: ['user_id', 'mail'],
-      },
-    );
-
-    counts.sort((a, b) => b.count - a.count);
-    counts.length = Math.min(pageSize, counts.length);
-
-    const userIds = counts.filter(({ user_id }) => user_id).map(({ user_id }) => user_id);
-
-    const usersMap = {};
-
-    if (userIds.length > 0) {
-      const users = await this.modelInstance.select({
-        objectId: ['IN', userIds],
-      });
-
-      for (const user of users) {
-        usersMap[user.objectId] = users;
-      }
-    }
-
-    const users = [];
-    const { avatarProxy } = this.config();
-
-    for (const count of counts) {
-      const user = {
-        count: count.count,
-      };
-
-      if (think.isArray(this.config('levels'))) {
-        let level = 0;
-
-        if (user.count) {
-          const matchedLevel = think.findLastIndex(
-            this.config('levels'),
-            (level) => level <= user.count,
-          );
-
-          if (matchedLevel !== -1) {
-            level = matchedLevel;
-          }
-        }
-        user.level = level;
-      }
-
-      if (count.user_id && users[count.user_id]) {
-        const { display_name: nick, url: link, avatar: avatarUrl, label } = users[count.user_id];
-        const avatar =
-          avatarProxy && !avatarUrl.includes(avatarProxy)
-            ? `${avatarProxy}?url=${encodeURIComponent(avatarUrl)}`
-            : avatarUrl;
-
-        Object.assign(user, { nick, link, avatar, label });
-        users.push(user);
-        continue;
-      }
-
-      const comments = await commentModel.select({ mail: count.mail }, { limit: 1 });
-
-      if (think.isEmpty(comments)) {
-        continue;
-      }
-
-      const [comment] = comments;
-
-      if (think.isEmpty(comment)) {
-        continue;
-      }
-
-      const { nick, link } = comment;
-      const avatarUrl = await think.service('avatar').stringify(comment);
-      const avatar =
-        avatarProxy && !avatarUrl.includes(avatarProxy)
-          ? `${avatarProxy}?url=${encodeURIComponent(avatarUrl)}`
-          : avatarUrl;
-
-      Object.assign(user, { nick, link, avatar });
-      users.push(user);
-    }
-
-    return users;
+  deleteAction() {
+    return this.runCore((core, ctx) => core.user.remove({ objectId: this.id }, ctx));
   }
 };

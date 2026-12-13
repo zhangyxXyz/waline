@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { transpileModule, ScriptTarget } from 'typescript';
+import type { VisibilityPolicy, WalineCommentData } from '@waline/api';
 import { describe, expect, it } from 'vitest';
+import type { Ref } from 'vue';
 import { compile, createSSRApp, ref, computed, watch, toRef, reactive } from 'vue';
 import { renderToString } from 'vue/server-renderer';
+
+import { runComponentScript } from './runComponentScript.js';
 
 // Render the actual client control, independently of any theme or live account.
 const source = readFileSync(new URL('../src/components/CommentBox.vue', import.meta.url), 'utf8');
@@ -13,7 +16,7 @@ const control = /<label\s+v-if="[\s\S]*?class="wl-private-reply"[\s\S]*?<\/label
 if (!control) throw new Error('Private comment control not found');
 const render = compile(control);
 
-const renderControl = (overrides = {}) =>
+const renderControl = (overrides = {}): Promise<string> =>
   renderToString(
     createSSRApp({
       render,
@@ -23,8 +26,8 @@ const renderControl = (overrides = {}) =>
         edit: null,
         isPrivate: false,
         privateBlockedReason: '',
-        visibilityMessage: (reason: string) => reason,
-        onPrivateClick: () => {},
+        visibilityMessage: (reason: string): string => reason,
+        onPrivateClick: (): void => {},
         userInfo: { token: 'test-session', type: 'guest' },
         privateChoice: false,
         privateReply: false,
@@ -38,39 +41,49 @@ const renderControl = (overrides = {}) =>
     }),
   );
 
+const privateScript = source.slice(
+  source.indexOf('const privateSelected ='),
+  source.indexOf('const userMeta ='),
+);
+
+interface PrivateControls {
+  editor: Ref<string>;
+  privateChoice: Ref<boolean>;
+  visibilityPolicy: Ref<Pick<VisibilityPolicy, 'public' | 'private'>>;
+  onPrivateClick: (event: Pick<MouseEvent, 'preventDefault'>) => void;
+}
+
+const controlsWith = (bindings: Record<string, unknown>): PrivateControls =>
+  runComponentScript(
+    privateScript,
+    {
+      ref,
+      computed,
+      watch,
+      toRef,
+      userInfo: ref({ token: '' }),
+      getVisibilityPolicy: (): Promise<never> => Promise.reject(new Error('No network expected')),
+      ...bindings,
+    },
+    '{ editor, privateChoice, visibilityPolicy, onPrivateClick }',
+  ) as PrivateControls;
+
 describe('private comment entry', () => {
   it('keeps one root draft when toggling privacy, persisting only its public version', () => {
-    const script = source.slice(
-      source.indexOf('const privateSelected ='),
-      source.indexOf('const userMeta ='),
-    );
-    const code = transpileModule(script, {
-      compilerOptions: { target: ScriptTarget.ES2022 },
-    }).outputText;
     const draft = reactive({
       text: 'typed before locking',
       privateSelected: false,
       visibility: 'public',
     });
     const saved = ref('typed before locking');
-    const bindings = {
-      ref,
-      computed,
-      watch,
-      toRef,
+    const controls = controlsWith({
       props: {},
-      userInfo: ref({ token: '' }),
       config: ref({ serverURL: 'https://example.invalid', locale: {} }),
       privateDraft: toRef(draft, 'text'),
       savedEditor: saved,
       draft,
-      notify: () => {},
-      getVisibilityPolicy: () => {},
-    };
-    const controls = new Function(
-      ...Object.keys(bindings),
-      `${code}; return {editor,privateChoice};`,
-    )(...Object.values(bindings));
+      notify: (): void => {},
+    });
     controls.privateChoice.value = true;
     expect(controls.editor.value).toBe('typed before locking');
     expect(saved.value).toBe('');
@@ -85,44 +98,19 @@ describe('private comment entry', () => {
   });
 
   it('blocks forbidden local toggles with a reason and never persists an edit draft when unlocked', () => {
-    const script = source.slice(
-      source.indexOf('const privateSelected ='),
-      source.indexOf('const userMeta ='),
-    );
-    const code = transpileModule(script, {
-      compilerOptions: { target: ScriptTarget.ES2022 },
-    }).outputText;
     const alerts: string[] = [];
-    const draft = ref('secret draft');
     const saved = ref('existing public draft');
-    const controls = new Function(
-      'ref',
-      'computed',
-      'watch',
-      'props',
-      'userInfo',
-      'config',
-      'privateDraft',
-      'savedEditor',
-      'notify',
-      'getVisibilityPolicy',
-      'toRef',
-      'draft',
-      `${code}; return { privateChoice, visibilityPolicy, onPrivateClick, editor };`,
-    )(
-      ref,
-      computed,
-      watch,
-      { edit: { visibility: 'private', objectId: 2 } },
-      ref({ token: '' }),
-      ref({ serverURL: 'https://example.invalid', locale: { visibilityOrigin: 'Cannot publish' } }),
-      draft,
-      saved,
-      (message: string) => alerts.push(message),
-      () => Promise.reject(new Error('No network expected')),
-      toRef,
-      reactive({ privateSelected: false, visibility: 'private' }),
-    );
+    const controls = controlsWith({
+      props: { edit: { visibility: 'private', objectId: 2 } },
+      config: ref({
+        serverURL: 'https://example.invalid',
+        locale: { visibilityOrigin: 'Cannot publish' },
+      }),
+      privateDraft: ref('secret draft'),
+      savedEditor: saved,
+      notify: (message: string): number => alerts.push(message),
+      draft: reactive({ privateSelected: false, visibility: 'private' }),
+    });
     controls.visibilityPolicy.value = {
       public: { allowed: false, reason: 'visibilityOrigin' },
       private: { allowed: false, reason: 'visibilityReplies' },
@@ -150,36 +138,36 @@ describe('private comment entry', () => {
     expect(controls.editor.value).toBe('edited secret');
   });
 
-  it('submits the private audience for a top-level message as well as a reply', async () => {
+  it.each([
+    { replyId: undefined, rootId: undefined },
+    { replyId: 2, rootId: 1 },
+  ])('submits the private audience with target $replyId', async (props) => {
     // Execute the real payload preparation, stopping before network submission.
     const start = source.indexOf('const submitComment = async');
     const end = source.indexOf('  isSubmitting.value = true;', start);
-    const code = transpileModule(`${source.slice(start, end)}return comment; };`, {
-      compilerOptions: { target: ScriptTarget.ES2022 },
-    }).outputText;
-    for (const props of [{}, { replyId: 2, rootId: 1 }]) {
-      const bindings = {
-        userInfo: { value: { token: 'session', display_name: 'User', email: 'user@example.test' } },
-        config: { value: { path: '/post', requiredMeta: [] } },
-        content: { value: 'Private message' },
-        editor: { value: 'Private message' },
-        isSubmitting: { value: false },
-        userMeta: { value: {} },
-        userAgent: async () => 'test',
-        props,
-        syncUserMeta: () => {},
-        isWordNumberLegal: { value: true },
-        parseEmoji: (value: string) => value,
-        emoji: { value: { map: {} } },
-        isPrivate: { value: true },
-      };
-      const submit = new Function(...Object.keys(bindings), `${code}; return submitComment;`)(
-        ...Object.values(bindings),
-      );
-      const payload = await submit();
-      expect(payload.visibility).toBe('private');
-      expect(payload.pid).toBe('replyId' in props ? props.replyId : undefined);
-    }
+    const code = `${source.slice(start, end)}return comment; };`;
+    const bindings = {
+      userInfo: { value: { token: 'session', display_name: 'User', email: 'user@example.test' } },
+      config: { value: { path: '/post', requiredMeta: [] } },
+      content: { value: 'Private message' },
+      editor: { value: 'Private message' },
+      isSubmitting: { value: false },
+      userMeta: { value: {} },
+      props,
+      syncUserMeta: (): void => {},
+      isWordNumberLegal: { value: true },
+      parseEmoji: (value: string): string => value,
+      emoji: { value: { map: {} } },
+      isPrivate: { value: true },
+    };
+    const submit = runComponentScript(
+      code,
+      bindings,
+      'submitComment',
+    ) as () => Promise<WalineCommentData>;
+    const payload = await submit();
+    expect(payload.visibility).toBe('private');
+    expect(payload.pid).toBe(props.replyId);
   });
 
   it('offers a top-level private message to a signed-in user without a reply target', async () => {
@@ -227,8 +215,9 @@ describe('private comment entry', () => {
     );
   });
 
-  it('shows a checked, disabled lock when editing a private message for either role', async () => {
-    for (const type of ['guest', 'administrator']) {
+  it.each(['guest', 'administrator'])(
+    'shows a checked, disabled lock when a %s edits a private message',
+    async (type) => {
       const html = await renderControl({
         edit: { visibility: 'private' },
         isPrivate: true,
@@ -239,6 +228,6 @@ describe('private comment entry', () => {
       expect(html).toContain('type="checkbox"');
       expect(html).toContain(' checked');
       expect(html).toContain('aria-disabled="true"');
-    }
-  });
+    },
+  );
 });

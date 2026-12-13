@@ -26,7 +26,7 @@ module.exports = class PrivateCommentModel {
     return this.model.visibilityPolicy(users, this.viewer, id);
   }
   changeVisibility(users, id, data, revision) {
-    return this.model.changeVisibility(users, this.viewer, id, data, revision);
+    return this.model.changeVisibility(users, this.viewer, id, { data, revision });
   }
   delete(where) {
     return this.model.delete(this.where(where));

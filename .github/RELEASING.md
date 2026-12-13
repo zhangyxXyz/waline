@@ -41,11 +41,15 @@ client release before updating the theme snapshot and rebuilding local dev.
 
 ## v1.43.8-seiun
 
-This is a fork release. Client 3.16.3-seiun, admin 0.36.2-seiun and API
-1.1.3-seiun incorporate upstream changes through `walinejs/waline@35bce29d`.
-The server keeps the fork's ThinkJS controllers and MySQL visibility checks.
-It backports selected fixes for authentication, comment access and storage
-without switching to the upstream core or requiring a schema change.
+This release merges `walinejs/waline@35bce29d` into `dev` and keeps client
+3.16.3-seiun, admin 0.36.3-seiun and API 1.1.3-seiun. The ThinkJS server
+uses `@waline/core` for shared handlers and retains the fork's comment
+controllers, MySQL visibility checks, SMTP settings and public-only guestbook.
+Existing Seiun installations need no schema change.
+
+The release jobs use Node.js 26.15.0 and pnpm 12.27.0. Run `pnpm run build:test-deps`
+to build Core, Worker and API before the tests. The server image includes the
+compiled core. Publishing the fork does not publish the upstream Worker to npm.
 
 - For [CVE-2026-64670](https://github.com/advisories/GHSA-crj3-q72p-ggqm),
   other authors' edits have no preview, edit drafts stay isolated and

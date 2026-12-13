@@ -22,6 +22,8 @@ CREATE TABLE wl_comment (
   PRIMARY KEY (id)
 ) ;
 
+CREATE INDEX idx_comment_rid_url_status ON wl_comment (rid, url, status);
+
 
 CREATE SEQUENCE wl_counter_seq;
 
@@ -54,7 +56,7 @@ CREATE TABLE wl_users (
   type varchar(50) NOT NULL DEFAULT '',
   label varchar(255) DEFAULT NULL,
   url varchar(255) DEFAULT NULL,
-  avatar varchar(255) DEFAULT NULL,
+  avatar text DEFAULT NULL,
   github varchar(255) DEFAULT NULL,
   twitter varchar(255) DEFAULT NULL,
   facebook varchar(255) DEFAULT NULL,

@@ -70,17 +70,18 @@
     "@webc.site/math": "^0.1.41",
     "autosize": "^6.0.1",
     "dompurify": "3.5.0",
-    "marked": "18.1.2",
+    "marked": "catalog:",
     "marked-highlight": "^2.2.4",
     "recaptcha-v3": "^1.11.3",
     "vue": "catalog:"
   },
   "devDependencies": {
-    "@babel/core": "8.0.1",
-    "@babel/preset-env": "8.0.2",
+    "@babel/core": "8.1.7",
+    "@babel/preset-env": "8.1.5",
     "@giphy/js-types": "5.1.0",
     "@types/autosize": "4.0.3",
-    "@vitejs/plugin-vue": "6.0.8"
+    "@vitejs/plugin-vue": "6.0.11",
+    "sass-embedded": "catalog:"
   },
   "browserslist": {
     "production": [

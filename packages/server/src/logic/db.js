@@ -21,6 +21,7 @@ module.exports = class DatabaseLogic extends Base {
     this.rules = {
       table: {
         string: true,
+        in: ['Comment', 'Counter', 'Users'],
         required: true,
         method: 'GET',
       },
@@ -31,6 +32,7 @@ module.exports = class DatabaseLogic extends Base {
     this.rules = {
       table: {
         string: true,
+        in: ['Comment', 'Counter', 'Users'],
         required: true,
         method: 'GET',
       },
@@ -45,6 +47,7 @@ module.exports = class DatabaseLogic extends Base {
     this.rules = {
       table: {
         string: true,
+        in: ['Comment', 'Counter', 'Users'],
         required: true,
         method: 'GET',
       },

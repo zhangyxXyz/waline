@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 
-import { ScriptTarget, transpileModule } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, ref } from 'vue';
 
 import { createDraftStore } from '../src/composables/drafts.js';
 import { applyCommentSubmission } from '../src/utils/commentSubmission.js';
+import { runComponentScript } from './runComponentScript.js';
 
 interface TestComment {
   objectId: number;
@@ -25,9 +25,6 @@ const source = readFileSync(
   'utf8',
 );
 const script = source.slice(source.indexOf('let abort:'), source.indexOf('const onLike ='));
-const code = transpileModule(script, {
-  compilerOptions: { target: ScriptTarget.ES2022 },
-}).outputText;
 
 const root = (objectId: number, level = 0): TestComment => ({ objectId, level, children: [] });
 // oxlint-disable-next-line typescript/explicit-function-return-type
@@ -77,11 +74,11 @@ const fixture = () => {
     watch: (): void => {},
   };
   // Execute the actual SFC handlers rather than duplicating their implementation.
-  // oxlint-disable-next-line no-new-func, typescript/no-implied-eval, typescript/no-unsafe-call
-  const handlers = new Function(
-    ...Object.keys(bindings),
-    `${code}; return { onDelete, onSubmit: onSubmit.value, changeContext: () => contextVersion.value++ };`,
-  )(...Object.values(bindings)) as {
+  const handlers = runComponentScript(
+    script,
+    bindings,
+    '{ onDelete, onSubmit: onSubmit.value, changeContext: () => contextVersion.value++ }',
+  ) as {
     onDelete: (comment: TestComment) => Promise<void>;
     onSubmit: (result: {
       comment: TestComment;

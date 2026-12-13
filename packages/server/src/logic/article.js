@@ -7,31 +7,10 @@ module.exports = class ArticleLogic extends Base {
     if (
       ['GET', 'HEAD'].includes(this.ctx.method) &&
       isLoopback(this.ctx.get('Origin') || this.ctx.get('Referer'))
-    )
-      {return true;}
-    return super.referrerCheck();
-  }
-  getAction() {
-    this.rules = {
-      path: { array: true },
-      type: { array: true, default: ['time'] },
-    };
-  }
+    ) {
+      return true;
+    }
 
-  postAction() {
-    this.rules = {
-      path: {
-        string: true,
-      },
-      type: {
-        string: true,
-        default: 'time',
-      },
-      action: {
-        string: true,
-        in: ['inc', 'desc'],
-        default: 'inc',
-      },
-    };
+    return super.referrerCheck();
   }
 };

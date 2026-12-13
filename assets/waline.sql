@@ -39,6 +39,7 @@ CREATE TABLE `wl_Comment` (
   INDEX `idx_comment_user_id` (`user_id`),
   INDEX `idx_comment_status` (`status`),
   INDEX `idx_comment_pid_rid` (`pid`, `rid`),
+  INDEX `idx_comment_rid_url_status` (`rid`, `url`, `status`),
   INDEX `idx_comment_created_at` (`createdAt`),
   INDEX `idx_comment_updated_at` (`updatedAt`),
   INDEX `idx_comment_sticky` (`sticky`)
@@ -85,7 +86,7 @@ CREATE TABLE `wl_Users` (
   `type` varchar(50) NOT NULL DEFAULT '',
   `label` varchar(255) DEFAULT NULL,
   `url` varchar(255) DEFAULT NULL,
-  `avatar` varchar(255) DEFAULT NULL,
+  `avatar` text DEFAULT NULL,
   `github` varchar(255) DEFAULT NULL,
   `twitter` varchar(255) DEFAULT NULL,
   `facebook` varchar(255) DEFAULT NULL,

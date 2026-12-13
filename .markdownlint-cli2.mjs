@@ -18,9 +18,11 @@ export default {
         'script',
         'span',
         'BiliBili',
+        'BiliBiliEmbed',
         'Catalog',
         'MigrationTool',
         'VidStack',
+        'YouTubeEmbed',
       ],
     },
     MD035: {

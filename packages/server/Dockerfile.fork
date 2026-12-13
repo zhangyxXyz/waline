@@ -1,16 +1,19 @@
 # syntax=docker/dockerfile:1
-FROM node:24.20.0-bookworm AS build
+FROM node:26.15.0-bookworm AS build
 WORKDIR /source
-RUN npm install --global pnpm@12.3.1
+ENV PNPM_CONFIG_STORE_DIR=/pnpm/store
+RUN npm install --global pnpm@12.27.0
 COPY . .
-RUN pnpm install --frozen-lockfile --store-dir /pnpm/store
-RUN node --test scripts/tests/*.checks.cjs && pnpm run build && pnpm exec vitest run
-RUN pnpm --filter @waline/vercel deploy --prod --store-dir /pnpm/store /runtime
+RUN pnpm install --frozen-lockfile
+RUN pnpm run build:test-deps && \
+    node --test scripts/tests/*.checks.cjs && pnpm exec vitest run && \
+    pnpm run admin:build && pnpm run client:build
+RUN pnpm --filter @waline/vercel deploy --prod /runtime
 RUN mkdir -p /runtime/public/fork && \
     cp packages/admin/dist/admin.js /runtime/public/fork/admin.js && \
     cp packages/client/dist/waline.js packages/client/dist/waline.css packages/client/dist/waline-meta.css /runtime/public/fork/
 
-FROM node:24.20.0-bookworm-slim AS runtime
+FROM node:26.15.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production TZ=Asia/Shanghai HOST=0.0.0.0
 ENV WALINE_ADMIN_MODULE_ASSET_URL=/assets/fork/admin.js

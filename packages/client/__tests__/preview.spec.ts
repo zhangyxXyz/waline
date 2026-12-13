@@ -1,19 +1,16 @@
 // @vitest-environment jsdom
-import { ScriptTarget, transpileModule } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, reactive, ref } from 'vue';
 
 import source from '../src/components/CommentBox.vue?raw';
 import { defaultHighlighter } from '../src/config/highlighter.js';
 import { parseMarkdown } from '../src/utils/markdown.js';
+import { runComponentScript } from './runComponentScript.js';
 
-const code = transpileModule(
-  source.slice(
-    source.indexOf('const canPreview ='),
-    source.indexOf('const updatePreviewDebounced ='),
-  ),
-  { compilerOptions: { target: ScriptTarget.ES2022 } },
-).outputText;
+const code = source.slice(
+  source.indexOf('const canPreview ='),
+  source.indexOf('const updatePreviewDebounced ='),
+);
 
 describe('comment preview', () => {
   it('only renders visible previews for new comments or edits by their signed-in author', () => {
@@ -30,10 +27,7 @@ describe('comment preview', () => {
       parseMarkdown: parse,
     };
     // Run the same guard as the editor without a browser account or a live comment.
-    // oxlint-disable-next-line no-new-func, typescript/no-implied-eval, typescript/no-unsafe-call
-    const preview = new Function(...Object.keys(bindings), `${code}; return updatePreview;`)(
-      ...Object.values(bindings),
-    ) as (text: string) => void;
+    const preview = runComponentScript(code, bindings, 'updatePreview') as (text: string) => void;
     preview('Other author');
     expect(parse).not.toHaveBeenCalled();
     expect(bindings.previewText.value).toBe('');

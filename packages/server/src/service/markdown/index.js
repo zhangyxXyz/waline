@@ -26,7 +26,7 @@ const getMarkdownParser = async (markdown = {}) => {
     html: true,
   });
 
-  const { emoji, tex, mathjax, katex, sub, sup } = plugin;
+  const { emoji, tex, mathjax, katex, sub, sup, spoiler } = plugin;
 
   // parse emoji
   if (emoji !== false) {
@@ -45,6 +45,12 @@ const getMarkdownParser = async (markdown = {}) => {
     markdownIt.use(sup);
   }
 
+  // parse spoiler
+  if (spoiler !== false) {
+    const { spoiler: spoilerPlugin } = await import('@mdit/plugin-spoiler');
+    markdownIt.use(spoilerPlugin, typeof spoiler === 'object' ? spoiler : {});
+  }
+
   // parse tex
   if (tex === 'katex') {
     const { katex: katexPlugin } = await import('@mdit/plugin-katex');
@@ -53,10 +59,8 @@ const getMarkdownParser = async (markdown = {}) => {
       output: 'mathml',
     });
   } else if (tex !== false) {
-    const { createMathjaxInstance, mathjax: mathjaxPlugin } =
-      await import('@mdit/plugin-mathjax/sync');
-    const mathjaxInstance = createMathjaxInstance({ output: 'svg', mathjax });
-    markdownIt.use(mathjaxPlugin, mathjaxInstance);
+    const { mathjax: mathjaxPlugin } = await import('@mdit/plugin-mathjax');
+    markdownIt.use(mathjaxPlugin, { output: 'svg', mathjax });
   }
 
   return (content) => sanitize(markdownIt.render(content));

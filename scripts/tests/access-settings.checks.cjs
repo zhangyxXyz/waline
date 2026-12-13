@@ -1,11 +1,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createRequire } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const store = require('../../packages/server/src/service/dashboard-settings.js');
 const root = path.resolve(__dirname, '../../packages/server/src');
+const serverRequire = createRequire(path.join(root, '../package.json'));
+const { createWalineCore } = serverRequire('@waline/core');
 const services = [{ name: 'github' }, { name: 'qq' }];
 const auth = (registration = true, email = true, login = true, bind = true) =>
   store.saveAuth(
@@ -31,7 +34,9 @@ const load = (name) => {
     think,
     fetch: async () => ({ json: async () => ({ id: 'social-id', name: 'New user' }) }),
     require: (id) => {
-      if (id.endsWith('rest.js') || id.endsWith('base.js')) return class {};
+      if (id === '@waline/core') return serverRequire(id);
+      if (id.endsWith('rest.js')) return load('controller/rest.js');
+      if (id.endsWith('base.js')) return class {};
       if (id.includes('dashboard-settings')) return store;
       if (id.endsWith('oauth-redirect.js'))
         return require(path.join(root, 'utils/oauth-redirect.js'));
@@ -52,6 +57,15 @@ const instance = (Controller, user, query = {}) =>
       },
     },
     get: (key) => (key ? query[key] : query),
+    getCore() {
+      return createWalineCore({
+        models: { Users: this.modelInstance, Comment: {}, Counter: {} },
+        services: { password: { hash: async () => 'test-only' } },
+      });
+    },
+    getCoreContext() {
+      return { headers: {}, state: this.ctx.state };
+    },
     config: () => ({ oauthUrl: 'https://example.invalid', secureDomains: ['example.invalid'] }),
     locale: (value) => value,
     success: (value) => value,
@@ -100,7 +114,7 @@ test('registration, OAuth binding and public comment shutdown', async (t) => {
       const User = load('controller/user.js');
       for (const type of ['administrator', 'guest', 'banned']) {
         const user = instance(User, {});
-        user.post = () => ({ email: 'existing@example.invalid' });
+        user.post = () => ({ email: 'existing@example.invalid', password: 'fixture' });
         user.modelInstance = { select: async () => [{ type }] };
         user.fail = (message) => ({ error: message });
         assert.equal((await user.postAction()).error, 'USER_EXIST');

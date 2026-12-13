@@ -30,7 +30,8 @@ const schema = `CREATE TABLE Comment (
  createdAt TEXT, updatedAt TEXT, visibility TEXT DEFAULT 'public',
  private_user_a INTEGER, private_user_b INTEGER, visibility_source TEXT DEFAULT 'legacy');
  CREATE TABLE Users (id INTEGER PRIMARY KEY, display_name TEXT, email TEXT, url TEXT,
- type TEXT, avatar TEXT, "2fa" TEXT, label TEXT); CREATE TABLE Counter (id INTEGER PRIMARY KEY, url TEXT);`;
+ type TEXT, avatar TEXT, "2fa" TEXT, label TEXT, password TEXT, createdAt TEXT, updatedAt TEXT);
+ CREATE TABLE Counter (id INTEGER PRIMARY KEY, url TEXT);`;
 const sqlValue = (value) =>
   value instanceof Date
     ? value.toISOString()
@@ -43,6 +44,7 @@ const transport = (table) => {
   let group, limit, order;
   let offset = 0;
   const query = {
+    tableName: table,
     db() {
       return query;
     },
@@ -84,13 +86,7 @@ const transport = (table) => {
     async select() {
       let sql = `SELECT ${field} FROM ${table}${parser.parseWhere(structuredClone(where))}`;
       if (group) sql += ` GROUP BY ${group.join(',')}`;
-      if (order) {
-        sql += ` ORDER BY ${Object.entries(order)
-          .map(([key, value]) =>
-            key === 'COALESCE(`sticky`, 0)' ? `${key} ${value}` : `"${key}" ${value}`,
-          )
-          .join(',')}`;
-      }
+      if (order) sql += parser.parseOrder(order);
       if (limit != null) sql += ` LIMIT ${Number(limit)} OFFSET ${Number(offset)}`;
       return db
         .prepare(sql)
@@ -152,6 +148,11 @@ const notifyRun = vi.spyOn(NotifyService.prototype, 'run').mockResolvedValue();
 const AkismetService = require('../src/service/akismet.js');
 const akismetCheck = vi.spyOn(AkismetService.prototype, 'check').mockResolvedValue(false);
 let port, server;
+const overrideConfig = (key, value) => {
+  const previous = think.config(key) ?? false;
+  think.config(key, value);
+  return () => think.config(key, previous);
+};
 const headers = (id) => ({
   'Content-Type': 'application/json',
   ...(id ? { Authorization: `Bearer ${jwt.sign(String(id), process.env.JWT_TOKEN)}` } : {}),
@@ -284,6 +285,7 @@ describe('private reply access', () => {
     delete process.env.JWT_TOKEN;
     delete process.env.IPQPS;
     delete process.env.REGION_SETTINGS_FILE;
+    delete process.env.DASHBOARD_SETTINGS_FILE;
     fs.rmSync(regionDirectory, { recursive: true, force: true });
   });
 
@@ -299,6 +301,90 @@ describe('private reply access', () => {
     expect(JSON.stringify(await json('/api/comment?type=recent&count=1', id))).not.toContain(
       'PRIVATE_SENTINEL',
     );
+  });
+
+  it('keeps private replies out of thread popularity for all viewers', async () => {
+    db.exec(`
+      UPDATE Comment SET "like"=200 WHERE id=2;
+      UPDATE Comment SET url='/post', "like"=2 WHERE id=3;
+    `);
+    const ranking = async (viewer) => {
+      const { data } = await json('/api/comment?path=/post&sortBy=like_desc', viewer);
+      return data.data.map((item) => item.objectId);
+    };
+    for (const viewer of [undefined, 1, 3, 4]) {
+      await expect(ranking(viewer)).resolves.toStrictEqual([3, 1]);
+    }
+
+    db.exec("UPDATE Comment SET visibility='public' WHERE id=2");
+    await expect(ranking()).resolves.toStrictEqual([1, 3]);
+  });
+
+  it('keeps numeric IDs and profile access compatible across login and session reads', async () => {
+    const { PasswordHash } = require('phpass');
+    const password = 'unit-test-login';
+    db.prepare('UPDATE Users SET password=? WHERE id=1').run(
+      new PasswordHash().hashPassword(password),
+    );
+    const { data } = await json('/api/token', undefined, 'POST', {
+      email: 'user1@test.invalid',
+      password,
+    });
+    expect(data.password).toBeNull();
+    expect(jwt.verify(data.token, process.env.JWT_TOKEN)).toBe('1');
+
+    db.exec(`UPDATE Users SET "2fa"='secret' WHERE id=1`);
+    const response = await originalFetch(`http://127.0.0.1:${port}/api/token`, {
+      headers: { Authorization: `Bearer ${data.token}` },
+    });
+    expect((await response.json()).data).toMatchObject({ objectId: 1, '2fa': true });
+    const adminList = await json('/api/user', 4);
+    expect(adminList.data.data[0]).not.toHaveProperty('password');
+    expect(adminList.data.data[0]).not.toHaveProperty('2fa');
+    expect((await json('/api/user/4', 4, 'DELETE')).errno).not.toBe(0);
+    expect(db.prepare('SELECT type FROM Users WHERE id=4').get().type).toBe('administrator');
+  });
+
+  it('honors dashboard SMTP settings for registration and password resets', async () => {
+    const nodemailer = require('nodemailer');
+    const sendMail = vi.fn(async () => ({}));
+    const testTransport = nodemailer.createTransport({ jsonTransport: true });
+    testTransport.sendMail = sendMail;
+    const transport = vi.spyOn(nodemailer, 'createTransport').mockReturnValue(testTransport);
+    const smtp = {
+      useEnvironment: false,
+      enabled: true,
+      host: 'smtp.test.invalid',
+      user: 'sender@test.invalid',
+      senderName: 'Site',
+      port: 465,
+      secure: true,
+    };
+    const reset = (email) => json('/api/user/password', undefined, 'PUT', { email });
+    vi.stubEnv('SERVER_URL', 'https://comments.test.invalid');
+    try {
+      dashboard.save('smtp', smtp);
+      const registration = await json('/api/user', undefined, 'POST', {
+        display_name: 'New user',
+        email: 'new@test.invalid',
+        password: 'registration-test',
+      });
+      expect(registration.data).toMatchObject({ verify: true });
+      expect(sendMail.mock.calls[0][0].html).toMatch(/verification\?token=[0-9a-f]{24}&/u);
+      expect((await reset('user1@test.invalid')).errno).toBe(0);
+      expect(sendMail.mock.calls[1][0].from).toStrictEqual({ name: 'Site', address: smtp.user });
+      expect(sendMail.mock.calls[1][0].html).toContain(
+        'https://comments.test.invalid/ui/profile?token=',
+      );
+      expect((await reset('user5@test.invalid')).errno).not.toBe(0);
+      dashboard.save('smtp', { ...smtp, enabled: false });
+      expect((await reset('user1@test.invalid')).errno).not.toBe(0);
+      expect(sendMail).toHaveBeenCalledTimes(2);
+    } finally {
+      dashboard.save('smtp', undefined);
+      transport.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('only sends the editable source to an author or administrator', async () => {
@@ -453,8 +539,7 @@ describe('private reply access', () => {
   });
 
   it('holds newly created private comments until moderation passes', async () => {
-    const audit = think.config('audit');
-    think.config('audit', true);
+    const restoreAudit = overrideConfig('audit', true);
     try {
       const result = await post(1, { pid: undefined, rid: undefined });
       expect(result.errno).toBe(0);
@@ -463,23 +548,25 @@ describe('private reply access', () => {
       await json(`/api/comment/${result.data.objectId}`, 4, 'PUT', { status: 'approved' });
       expect(notifyRun).toHaveBeenCalledTimes(1);
     } finally {
-      think.config('audit', audit ?? false);
+      restoreAudit();
     }
   });
 
   it('includes levels and account roles in recent comments without leaking private rows', async () => {
-    const previous = think.config('levels');
-    think.config('levels', [0, 2, 10]);
-    db.exec("UPDATE Users SET type='administrator' WHERE id=2");
-    const admin = await json('/api/comment?type=recent&count=10');
-    const owner = admin.data.find((row) => row.objectId === 1);
-    expect(owner.type).toBe('administrator');
-    expect(owner.level).toBeTypeOf('number');
-    db.exec("UPDATE Users SET type='guest' WHERE id=2");
-    const guest = await json('/api/comment?type=recent&count=10');
-    expect(guest.data.find((row) => row.objectId === 1).level).toBeTypeOf('number');
-    expect(JSON.stringify(guest)).not.toContain('PRIVATE_SENTINEL');
-    think.config('levels', previous ?? false);
+    const restoreLevels = overrideConfig('levels', [0, 2, 10]);
+    try {
+      db.exec("UPDATE Users SET type='administrator' WHERE id=2");
+      const admin = await json('/api/comment?type=recent&count=10');
+      const owner = admin.data.find((row) => row.objectId === 1);
+      expect(owner.type).toBe('administrator');
+      expect(owner.level).toBeTypeOf('number');
+      db.exec("UPDATE Users SET type='guest' WHERE id=2");
+      const guest = await json('/api/comment?type=recent&count=10');
+      expect(guest.data.find((row) => row.objectId === 1).level).toBeTypeOf('number');
+      expect(JSON.stringify(guest)).not.toContain('PRIVATE_SENTINEL');
+    } finally {
+      restoreLevels();
+    }
   });
 
   it.each([
@@ -509,14 +596,15 @@ describe('private reply access', () => {
     expect(result.errno).toBe(0);
     const rootId = result.data.objectId;
     const row = db.prepare('SELECT * FROM Comment WHERE id=?').get(rootId);
-    expect(row.visibility).toBe('private');
-    expect(row.private_user_a).toBeNull();
-    expect(row.private_user_b).toBeNull();
+    expect(row).toMatchObject({
+      visibility: 'private',
+      private_user_a: null,
+      private_user_b: null,
+    });
     for (const id of [4, 6]) {
       const list = await json('/api/comment?path=/post', id);
       const root = list.data.data.find((comment) => comment.objectId === rootId);
-      expect(root.canReply).toBe(true);
-      expect(root.canPrivateReply).toBe(true);
+      expect(root).toMatchObject({ canReply: true, canPrivateReply: true });
     }
     const reply = await post(6, {
       pid: rootId,
@@ -529,10 +617,17 @@ describe('private reply access', () => {
     expect((await post(4, { pid: rootId, rid: rootId, visibility: 'public' })).errno).not.toBe(0);
     // Losing the role must also revoke access for the original author.
     db.exec("UPDATE Users SET type='guest' WHERE id=4");
-    for (const id of [undefined, 1, 2, 3, 4, 5]) {
+    for (const [id, visibleCount] of [
+      [undefined, 1],
+      [1, 2],
+      [2, 2],
+      [3, 1],
+      [4, 1],
+      [5, 1],
+    ]) {
       const list = await json('/api/comment?path=/post', id);
       expect(JSON.stringify(list)).not.toContain('ADMIN_ONLY_');
-      expect(list.data.count).toBe([1, 2].includes(id) ? 2 : 1);
+      expect(list.data.count).toBe(visibleCount);
       expect(JSON.stringify(await json('/api/comment?type=recent', id))).not.toContain(
         'ADMIN_ONLY_',
       );
@@ -636,9 +731,15 @@ describe('private reply access', () => {
     expect((await json('/api/comment?type=list', 3)).errno).not.toBe(0);
   });
 
-  it.each([false, true])('notifies a private comment only on approval (root=%s)', async (root) => {
-    if (root) db.exec('UPDATE Comment SET pid=NULL,rid=NULL,private_user_b=4 WHERE id=2');
-    db.exec("UPDATE Comment SET status='waiting' WHERE id=2");
+  it.each([
+    { kind: 'reply', parentId: 1, recipient: 2, hasParent: true },
+    { kind: 'root', parentId: null, recipient: 4, hasParent: false },
+  ])('notifies a private $kind only on approval', async ({ parentId, recipient, hasParent }) => {
+    db.prepare("UPDATE Comment SET status='waiting',pid=?,rid=?,private_user_b=? WHERE id=2").run(
+      parentId,
+      parentId,
+      recipient,
+    );
     await json('/api/comment/2', 4, 'PUT', { comment: 'edited pending comment' });
     expect(notifyRun).not.toHaveBeenCalled();
     const result = await json('/api/comment/2', 4, 'PUT', { status: 'approved' });
@@ -649,9 +750,9 @@ describe('private reply access', () => {
       visibility: 'private',
       status: 'approved',
       private_user_a: 1,
-      private_user_b: root ? 4 : 2,
+      private_user_b: recipient,
     });
-    expect(Boolean(notifyRun.mock.calls[0][1])).toBe(!root);
+    expect(Boolean(notifyRun.mock.calls[0][1])).toBe(hasParent);
     await json('/api/comment/2', 4, 'PUT', { status: 'approved' });
     await json('/api/comment/2', 4, 'PUT', { like: true });
     expect(notifyRun).toHaveBeenCalledTimes(1);
@@ -683,9 +784,11 @@ describe('private reply access', () => {
     expect(recent.errno).toBe(0);
     expect(recent.data).toHaveLength(1);
     expect(recent.data[0].visibility).toBe('public');
-    const ranks = await json('/api/user?type=count&pageSize=10', 3);
-    expect(ranks.errno).toBe(0);
-    expect(ranks.data.reduce((sum, user) => sum + user.count, 0)).toBe(2);
+    for (const viewer of [1, 2, 3]) {
+      const ranks = await json('/api/user?type=count&pageSize=10', viewer);
+      expect(ranks.errno).toBe(0);
+      expect(ranks.data.reduce((sum, user) => sum + user.count, 0)).toBe(2);
+    }
   });
 
   it('does not allow third parties to delete private comments', async () => {

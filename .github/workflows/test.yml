@@ -17,6 +17,7 @@ jobs:
         node-version:
           - 22
           - 24
+          - 26
         os:
           - ubuntu-latest
 
@@ -26,24 +27,47 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+      - name: Setup pnpm
+        uses: pnpm/setup@v3
         with:
-          node-version: ${{ matrix.node-version }}
-          check-latest: true
-          cache: pnpm
-
-      - name: Install Dependencies
-        run: pnpm ci
+          runtime: node@${{ matrix.node-version }}
+          require-lockfile: true
 
       - name: Package Build Test
         run: pnpm run build
 
+      - name: Vercel Edge Demo Test
+        if: matrix.node-version == 22 || matrix.node-version == 26
+        run: |
+          pnpm --filter @waline/worker demo:vercel:build
+          pnpm --filter @waline/worker demo:vercel:check
+
+      - name: MathJax and Cloudflare Edge Demo Test
+        if: matrix.node-version == 26
+        run: |
+          WALINE_BUNDLE_MATHJAX=true pnpm --filter @waline/worker demo:vercel:build
+          pnpm --filter @waline/worker demo:vercel:check
+          pnpm --filter @waline/worker demo:cloudflare:check
+          pnpm --filter @waline/worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/waline-worker" --config examples/cloudflare/wrangler.toml
+
+      - name: Worker package installation
+        if: matrix.node-version == 26
+        run: |
+          stage=$(mktemp -d "$RUNNER_TEMP/waline-worker-pack.XXXXXX")
+          node scripts/publish-server.js --worker --dry-run --skip-build --pack-destination "$stage"
+          cd "$stage"
+          npm install --no-audit --ignore-scripts ./waline-worker-*.tgz
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { createWalineWorker } from "@waline/worker";
+
+            const response = await createWalineWorker().request("/");
+            assert.equal(response.status, 200);
+            assert.match(await response.text(), /id="waline"/u);
+          '
+
       - name: Linter test
-        run: pnpm run lint
+        run: pnpm run lint:check
 
       - name: Unit test
         run: pnpm run test

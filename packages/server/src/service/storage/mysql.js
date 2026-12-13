@@ -2,8 +2,9 @@ const Base = require('./base.js');
 const { normalizeOrder, toSqlOrder } = require('./order.js');
 const { readPredicate } = require('../comment-privacy.js');
 const visibilityEdit = require('../visibility-edit.js');
+const { sqlPopularity } = require('./popularity.js');
 
-module.exports = class MySQLStorage extends Base {
+class MySQLStorage extends Base {
   async withCounterTransaction(run) {
     if (this.inCounterTransaction) return run(this);
     const transaction = this.model(this.tableName);
@@ -31,7 +32,7 @@ module.exports = class MySQLStorage extends Base {
     return visibilityEdit.policy(this, users, user, id);
   }
 
-  async changeVisibility(users, user, id, data, revision) {
+  async changeVisibility(users, user, id, { data, revision }) {
     const [before] = await this.select({ objectId: id });
     if (!before) throw visibilityEdit.fail('Comment not found', 404);
     return this.withThreadLock(before.rid || before.objectId, async (scoped) => {
@@ -58,6 +59,7 @@ module.exports = class MySQLStorage extends Base {
       return scoped.update(data, { objectId: id });
     });
   }
+
   mapOrderField(field) {
     return field === 'objectId' ? 'id' : field;
   }
@@ -66,14 +68,30 @@ module.exports = class MySQLStorage extends Base {
     return normalizeOrder(order, desc, (field) => this.mapOrderField(field));
   }
 
-  getSqlOrder(order) {
-    // Group legacy NULL and zero together without rewriting stored comments.
-    if (this.constructor !== MySQLStorage) return toSqlOrder(order);
-    return toSqlOrder(
-      order.map((entry) =>
-        entry.field === 'sticky' ? { ...entry, field: 'COALESCE(`sticky`, 0)' } : entry,
-      ),
-    );
+  quoteIdentifier(value) {
+    return `\`${value.replaceAll('`', '``')}\``;
+  }
+
+  getQueryOrder(order, instance, publicOnly) {
+    return order.map((entry) => {
+      if (entry.field === 'popularity') {
+        return {
+          ...entry,
+          field: sqlPopularity(instance.tableName, (key) => this.quoteIdentifier(key), publicOnly),
+        };
+      }
+
+      // Other SQL adapters inherit this service but keep their own sort semantics.
+      if (entry.field === 'sticky' && this.constructor === MySQLStorage) {
+        return { ...entry, field: `COALESCE(${this.quoteIdentifier('sticky')}, 0)` };
+      }
+
+      return entry;
+    });
+  }
+
+  getSqlOrder(order, instance, publicOnly) {
+    return toSqlOrder(this.getQueryOrder(order, instance, publicOnly));
   }
 
   parseWhere(filter) {
@@ -128,7 +146,10 @@ module.exports = class MySQLStorage extends Base {
     const normalizedOrder = this.getOrder(order, desc);
 
     if (normalizedOrder.length > 0) {
-      instance.order(this.getSqlOrder(normalizedOrder));
+      // Only MySQL comments use the private viewer wrapper and its visibility column.
+      instance.order(
+        this.getSqlOrder(normalizedOrder, instance, Object.hasOwn(where ?? {}, '_privateViewer')),
+      );
     }
 
     if (limit || offset) {
@@ -225,10 +246,6 @@ module.exports = class MySQLStorage extends Base {
 
     return instance.where(this.parseWhere(where)).delete();
   }
+}
 
-  async setSeqId(id) {
-    const instance = this.model(this.tableName);
-
-    return instance.query(`ALTER TABLE ${instance.tableName} AUTO_INCREMENT = ${id};`);
-  }
-};
+module.exports = MySQLStorage;

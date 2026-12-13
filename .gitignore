@@ -33,7 +33,13 @@ dist/
 # editors
 .idea/
 
+### Turbo template
+# Turborepo task cache
+.turbo
 # npm config file
 .npmrc
 
 data/*
+.pnpm-store
+# Cloudflare local state
+.wrangler/

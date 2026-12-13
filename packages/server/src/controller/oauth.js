@@ -1,3 +1,4 @@
+const { randomBytes } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const dashboard = require('../service/dashboard-settings.js');
 const validateRedirect = require('../utils/oauth-redirect.js');
@@ -63,6 +64,7 @@ module.exports = class OAuthController extends think.Controller {
 
     const user = await fetch(think.buildUrl(`${oauthUrl}/${type}`, params), {
       method: 'GET',
+      redirect: 'error',
       headers: {
         'user-agent': '@waline',
       },
@@ -87,7 +89,7 @@ module.exports = class OAuthController extends think.Controller {
       if (binding && String(current.objectId) !== String(userBySocial[0].objectId)) {
         return this.ctx.throw(409);
       }
-      const token = jwt.sign(userBySocial[0].objectId, this.config('jwtKey'));
+      const token = jwt.sign(String(userBySocial[0].objectId), this.config('jwtKey'));
 
       if (redirect) {
         this.redirect(think.buildUrl(redirect, { token }));
@@ -124,7 +126,7 @@ module.exports = class OAuthController extends think.Controller {
       url: user.url,
       avatar: user.avatar,
       [type]: socialId,
-      password: this.hashPassword(Math.random()),
+      password: this.hashPassword(randomBytes(32).toString('hex')),
       type: think.isEmpty(count) ? 'administrator' : 'guest',
     };
 
@@ -135,7 +137,7 @@ module.exports = class OAuthController extends think.Controller {
     }
 
     // and then generate token!
-    const token = jwt.sign(cmtUser.objectId, this.config('jwtKey'));
+    const token = jwt.sign(String(cmtUser.objectId), this.config('jwtKey'));
 
     this.redirect(think.buildUrl(redirect, { token }));
   }

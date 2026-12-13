@@ -41,8 +41,8 @@ const formatCmt = async (
   delete comment.private_user_a;
   delete comment.private_user_b;
   delete comment.visibility_source;
-  ua = think.uaParser(ua);
   if (!think.config('disableUserAgent')) {
+    ua = think.uaParser(ua);
     comment.browser = `${ua.browser.name || ''}${(ua.browser.version || '')
       .split('.')
       .slice(0, 2)
@@ -50,7 +50,7 @@ const formatCmt = async (
     comment.os = [ua.os.name, ua.os.version].filter(Boolean).join(' ');
   }
 
-  const user = users.find(({ objectId }) => comment.user_id === objectId);
+  const user = users.find(({ objectId }) => same(comment.user_id, objectId));
 
   if (!think.isEmpty(user)) {
     comment.nick = user.display_name;
@@ -212,9 +212,11 @@ module.exports = class CommentController extends BaseRest {
         if (batch.length < 500) break;
       }
       if (this.get('type') === 'statistics-comments') {
-        return this.success(await this.statisticsAvatars(commentList(rows, this.get()), rows));
+        const list = commentList(rows, this.get());
+        return this.success(await this.statisticsAvatars(list, rows));
       }
-      return this.success(await aggregateComments(rows, think.ip2region, currentRegionSettings()));
+      const aggregate = await aggregateComments(rows, think.ip2region, currentRegionSettings());
+      return this.success(aggregate);
     }
     if (this.get('type') === 'level-settings') {
       if (this.ctx.state.userInfo?.type !== 'administrator') return this.ctx.throw(403);
@@ -263,7 +265,7 @@ module.exports = class CommentController extends BaseRest {
       'region-audit': this['getRegionAudit'],
     };
 
-    const fn = fnMap[type] || this['getCommentList'];
+    const fn = Object.hasOwn(fnMap, type) ? fnMap[type] : this.getCommentList;
     const data = await fn.call(this);
 
     return this.jsonOrSuccess(data);
@@ -409,12 +411,11 @@ module.exports = class CommentController extends BaseRest {
 
     const input = this.post();
     let parentTarget, rootTarget;
-    if (
-      (pid != null && !/^[a-zA-Z0-9_-]+$/u.test(String(pid))) ||
-      (rid != null && !/^[a-zA-Z0-9_-]+$/u.test(String(rid))) ||
-      (pid != null && typeof pid === 'object') ||
-      (rid != null && typeof rid === 'object')
-    ) {
+    const validId = (id) =>
+      id == null ||
+      (typeof id === 'string' && /^[a-zA-Z0-9_-]+$/u.test(id)) ||
+      (Number.isSafeInteger(id) && id > 0);
+    if (!validId(pid) || !validId(rid)) {
       return this.ctx.throw(400, 'Invalid reply ID');
     }
     if (pid) {
@@ -660,6 +661,7 @@ module.exports = class CommentController extends BaseRest {
     const data = isAdmin
       ? this.post('comment,like,status,sticky,nick,mail,link,visibility')
       : this.post('comment,like,visibility');
+    if (!isAdmin && typeof data.like === 'number') return this.ctx.throw(403);
     let oldData = await this.modelInstance.select({ objectId: this.id });
 
     if (think.isEmpty(oldData) || think.isEmpty(data)) {
@@ -852,7 +854,11 @@ module.exports = class CommentController extends BaseRest {
       offset: pageOffset,
       order: [
         { field: 'sticky', direction: 'desc', nulls: 'last' },
-        { field: sortField, direction: sortDirection },
+        {
+          field: sortField === 'like' ? 'popularity' : sortField,
+          direction: sortDirection,
+          nulls: 'last',
+        },
         { field: 'objectId', direction: sortDirection },
       ],
     });
@@ -883,7 +889,7 @@ module.exports = class CommentController extends BaseRest {
     }
 
     const currentLevels = levelSettings.read(this.config('levels'));
-    if (currentLevels.enabled) {
+    if (currentLevels.enabled && comments.length) {
       const countWhere = {
         ...(this.config('storage') === 'mysql' ? { visibility: 'public' } : {}),
         status: ['NOT IN', ['waiting', 'spam']],
@@ -928,8 +934,8 @@ module.exports = class CommentController extends BaseRest {
           );
 
           cmt.children = await Promise.all(
-            comments
-              .filter(({ rid }) => rid === cmt.objectId)
+            children
+              .filter(({ rid }) => same(rid, cmt.objectId))
               .map((cmt) =>
                 formatCmt(
                   cmt,
@@ -944,12 +950,12 @@ module.exports = class CommentController extends BaseRest {
               .reverse(),
           );
 
-          const childCommentsMap = new Map([[cmt.objectId, cmt]]);
+          const childCommentsMap = new Map([[String(cmt.objectId), cmt]]);
 
-          cmt.children.forEach((child) => childCommentsMap.set(child.objectId, child));
+          cmt.children.forEach((child) => childCommentsMap.set(String(child.objectId), child));
 
           cmt.children.forEach((child) => {
-            const parent = childCommentsMap.get(child.pid);
+            const parent = childCommentsMap.get(String(child.pid));
 
             // fix https://github.com/walinejs/waline/issues/2518 avoid some abnormal comment data
             if (!parent) {
@@ -1118,35 +1124,7 @@ module.exports = class CommentController extends BaseRest {
     );
   }
 
-  async getCommentCount() {
-    const { url } = this.get();
-    const { userInfo } = this.ctx.state;
-    const where = Array.isArray(url) && url.length > 0 ? { url: ['IN', url] } : {};
-
-    if (think.isEmpty(userInfo)) {
-      where.status = ['NOT IN', ['waiting', 'spam']];
-    } else {
-      where._complex = {
-        _logic: 'or',
-        status: ['NOT IN', ['waiting', 'spam']],
-        user_id: userInfo.objectId,
-      };
-    }
-
-    if (Array.isArray(url) && url.length === 1) {
-      const count = await this.modelInstance.count(where);
-
-      return this.ctx.state.deprecated ? count : [count];
-    }
-
-    if (Array.isArray(url) && url.length > 1) {
-      const counts = await this.modelInstance.count(where, { group: ['url'] });
-      const countByUrl = new Map(counts.map(({ url, count }) => [url, count]));
-
-      return url.map((item) => countByUrl.get(item) ?? 0);
-    }
-    const data = await this.modelInstance.count(where);
-
-    return data;
+  getCommentCount() {
+    return this.runCore((core, ctx) => core.comment.count(this.get(), ctx), { raw: true });
   }
 };

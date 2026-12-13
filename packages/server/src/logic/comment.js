@@ -32,7 +32,7 @@ module.exports = class CommentLogic extends Base {
           page: { int: { min: 1, max: 5000 }, default: 1 },
           pageSize: { int: { min: 1, max: 50 }, default: 20 },
         };
-        return;
+        break;
       }
       case 'image-upload':
       case 'statistics':
@@ -56,7 +56,7 @@ module.exports = class CommentLogic extends Base {
       case 'recent': {
         this.rules = {
           count: {
-            int: { max: 50 },
+            int: { min: 1, max: 50 },
             default: 10,
           },
         };
@@ -81,11 +81,11 @@ module.exports = class CommentLogic extends Base {
 
         this.rules = {
           page: {
-            int: true,
+            int: { min: 1 },
             default: 1,
           },
           pageSize: {
-            int: { max: 100 },
+            int: { min: 1, max: 100 },
             default: 10,
           },
         };
@@ -99,11 +99,11 @@ module.exports = class CommentLogic extends Base {
             required: true,
           },
           page: {
-            int: true,
+            int: { min: 1 },
             default: 1,
           },
           pageSize: {
-            int: { max: 100 },
+            int: { min: 1, max: 100 },
             default: 10,
           },
           sortBy: {
@@ -120,6 +120,12 @@ module.exports = class CommentLogic extends Base {
     if (this.get('type') === 'region-database-update') {
       this.checkAdmin();
       return;
+    }
+    const input = this.post();
+    for (const field of ['link', 'mail', 'nick', 'ua', 'at']) {
+      if (input[field] !== undefined && typeof input[field] !== 'string') {
+        return this.ctx.throw(400, 'Invalid comment metadata');
+      }
     }
     const { LOGIN } = process.env;
     const { userInfo } = this.ctx.state;
@@ -153,6 +159,12 @@ module.exports = class CommentLogic extends Base {
     }
     const { userInfo } = this.ctx.state;
     const data = this.post();
+    if (data.comment !== undefined && (typeof data.comment !== 'string' || !data.comment)) {
+      return this.ctx.throw(400, 'Invalid comment');
+    }
+    if (data.like !== undefined && typeof data.like !== 'boolean' && !Number.isFinite(data.like)) {
+      return this.ctx.throw(400, 'Invalid like');
+    }
     const immutable = [
       'visibility_source',
       'private_user_a',

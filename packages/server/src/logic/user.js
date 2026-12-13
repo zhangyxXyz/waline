@@ -7,7 +7,7 @@ module.exports = class UserLogic extends Base {
     if (think.isEmpty(userInfo) || userInfo.type !== 'administrator') {
       this.rules = {
         pageSize: {
-          int: { max: 50 },
+          int: { min: 1, max: 50 },
           default: 20,
         },
       };
@@ -17,11 +17,11 @@ module.exports = class UserLogic extends Base {
 
     this.rules = {
       page: {
-        int: true,
+        int: { min: 1 },
         default: 1,
       },
       pageSize: {
-        int: { max: 100 },
+        int: { min: 1, max: 100 },
         default: 10,
       },
       email: {
@@ -69,7 +69,7 @@ module.exports = class UserLogic extends Base {
     }
 
     // you must be an administrator to delete other users and cannot delete yourself
-    if (userInfo.type !== 'administrator' || this.id === userInfo.objectId) {
+    if (userInfo.type !== 'administrator' || String(this.id) === String(userInfo.objectId)) {
       return this.fail();
     }
   }

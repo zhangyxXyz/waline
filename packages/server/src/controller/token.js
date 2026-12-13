@@ -1,69 +1,29 @@
-const jwt = require('jsonwebtoken');
-const speakeasy = require('speakeasy');
-
 const BaseRest = require('./rest.js');
 
+// Profiles only need the 2FA status. Keep the secret and password on the server.
+const profile = ({ password: _password, '2fa': secret, ...user }) =>
+  secret === undefined ? user : { ...user, '2fa': Boolean(secret) };
+
 module.exports = class extends BaseRest {
-  constructor(...args) {
-    super(...args);
-    this.modelInstance = this.getModel('Users');
-  }
-
   getAction() {
-    return this.success(this.ctx.state.userInfo);
+    this.ctx.set('Cache-Control', 'private, no-store');
+    const userInfo = profile(this.ctx.state.userInfo);
+
+    // Admins get the storage type so the dashboard can show storage-specific
+    // notices (like the LeanCloud shutdown warning) only where they apply.
+    if (userInfo?.type === 'administrator') {
+      return this.success({ ...userInfo, storage: this.config('storage') });
+    }
+
+    return this.success(userInfo);
   }
 
-  async postAction() {
-    const { email, password, code } = this.post();
-    const user = await this.modelInstance.select({ email });
-
-    const isVerifyUser = /^verify:/iu.test(user?.[0]?.type);
-    const isBannedUser = user?.[0]?.type === 'banned';
-    if (think.isEmpty(user) || isVerifyUser || isBannedUser) {
-      return this.fail();
-    }
-
-    const checkPassword = this.checkPassword(password, user[0].password);
-
-    if (!checkPassword) {
-      return this.fail();
-    }
-
-    const twoFactorAuthSecret = user[0]['2fa'];
-
-    if (twoFactorAuthSecret) {
-      const verified = speakeasy.totp.verify({
-        secret: twoFactorAuthSecret,
-        encoding: 'base32',
-        token: code,
-        window: 2,
-      });
-
-      if (!verified) {
-        return this.fail();
-      }
-    }
-
-    let avatarUrl =
-      user[0].avatar ||
-      (await think.service('avatar').stringify({
-        mail: user[0].email,
-        nick: user[0].display_name,
-        link: user[0].url,
-      }));
-    const { avatarProxy } = think.config();
-
-    if (avatarProxy) {
-      avatarUrl = `${avatarProxy}?url=${encodeURIComponent(avatarUrl)}`;
-    }
-
-    user[0].avatar = avatarUrl;
-
-    return this.success({
-      ...user[0],
+  postAction() {
+    this.ctx.set('Cache-Control', 'private, no-store');
+    return this.runCore(async (core, ctx) => ({
+      ...profile(await core.auth.login(this.post(), ctx)),
       password: null,
-      token: jwt.sign(user[0].objectId, this.config('jwtKey')),
-    });
+    }));
   }
 
   deleteAction() {}
