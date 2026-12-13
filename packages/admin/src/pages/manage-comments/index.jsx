@@ -16,6 +16,7 @@ import {
   replyComment,
   updateComment,
 } from '../../services/comment.js';
+import { useDropdown } from '../../utils/useDropdown.js';
 import { buildAvatar, formatDate, getCommentEditDraft, getPostUrl } from './utils.js';
 
 export default function ManageComments() {
@@ -37,7 +38,7 @@ export default function ManageComments() {
     keyword: '',
   });
   const [cmtHandler, setCmtHandler] = useState({});
-  const [actDropStatus, setActDropStatus] = useState(false);
+  const { open: actDropStatus, setOpen: setActDropStatus, groupRef, toggleRef } = useDropdown();
   const [commentIds, setCommentIds] = useState([]);
   const [listStatus, setListStatus] = useState('loading');
   const [regionBusy, setRegionBusy] = useState(false);
@@ -135,7 +136,7 @@ export default function ManageComments() {
     void loadComments();
 
     return () => controller.abort();
-  }, [filter, list.page]);
+  }, [filter, list.page, setActDropStatus]);
 
   const createActions = (comment) =>
     [
@@ -478,27 +479,36 @@ export default function ManageComments() {
                         }
                       />
                     </label>
-                    <div className="btn-group btn-drop">
+                    <div className="btn-group btn-drop" ref={groupRef}>
                       <button
+                        ref={toggleRef}
                         className="btn dropdown-toggle btn-s"
                         aria-expanded={actDropStatus}
+                        aria-controls="waline-batch-actions"
                         disabled={!commentIds.length}
                         type="button"
                         onClick={() => setActDropStatus(!actDropStatus)}
                       >
                         <i className="sr-only">{t('action')}</i>
-                        {t('selected items')} <i className="i-caret-down" />
+                        {t('selected items')}
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="m4 6 4 4 4-4" />
+                        </svg>
                       </button>
                       <ul
+                        id="waline-batch-actions"
                         className="dropdown-menu"
-                        role="menu"
-                        style={{ display: actDropStatus ? 'block' : 'none' }}
-                        onClick={() => setActDropStatus(false)}
-                        onKeyDown={() => setActDropStatus(false)}
+                        hidden={!actDropStatus}
                       >
                         {createActions().map(({ key, name, action }) => (
                           <li key={key}>
-                            <button type="button" onClick={action}>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                setActDropStatus(false);
+                                return action(event);
+                              }}
+                            >
                               {name}
                             </button>
                           </li>

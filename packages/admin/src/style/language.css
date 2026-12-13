@@ -1,0 +1,124 @@
+/* A filtered ancestor would prevent the flyout from blurring the page behind it. */
+.typecho-head-nav:has(.waline-language-menu) {
+  position: relative;
+  z-index: 300;
+  background: var(--wa-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.waline-language {
+  position: relative;
+}
+
+.waline-language svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.typecho-head-nav .operate .waline-language-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-right: 13px;
+  border-color: var(--wa-border);
+  background: var(--wa-surface);
+  white-space: nowrap;
+}
+
+.typecho-head-nav .operate .waline-language-trigger[aria-expanded='true'] {
+  border-color: var(--wa-accent);
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+}
+
+.typecho-head-nav .operate .waline-language-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--wa-text-soft);
+}
+
+.waline-language-trigger[aria-expanded='true'] .waline-language-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .waline-language-chevron {
+    transition: transform 160ms ease;
+  }
+}
+
+.waline-language-menu {
+  box-sizing: border-box;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(204px, calc(100vw - 20px));
+  max-height: calc(100vh - 100px);
+  padding: 5px;
+  border: 1px solid var(--wa-border-strong);
+  border-radius: var(--wa-radius-md);
+  background: var(--wa-surface);
+  box-shadow: var(--wa-shadow), var(--wa-shadow-soft);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media not all and (prefers-reduced-transparency: reduce) {
+    .waline-language-menu {
+      background: color-mix(in srgb, var(--wa-surface) 95%, transparent);
+      -webkit-backdrop-filter: blur(18px) saturate(130%);
+      backdrop-filter: blur(18px) saturate(130%);
+    }
+  }
+}
+
+.typecho-head-nav .operate .waline-language-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  max-width: none;
+  min-height: 33px;
+  height: auto;
+  padding: 6px 10px;
+  border: none;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: start;
+  outline-offset: -2px;
+}
+
+.typecho-head-nav .operate .waline-language-menu button:hover {
+  background: var(--wa-border);
+}
+
+.typecho-head-nav .operate .waline-language-menu button[aria-checked='true'] {
+  background: var(--wa-accent-soft);
+  color: var(--wa-accent-strong);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .typecho-head-nav .operate .waline-language-trigger {
+    width: 36px;
+    padding: 0;
+  }
+
+  .waline-language-trigger span,
+  .waline-language-chevron {
+    display: none;
+  }
+
+  .typecho-head-nav .operate .waline-language-menu button {
+    min-height: 40px;
+  }
+}

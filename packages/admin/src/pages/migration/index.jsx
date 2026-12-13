@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Header from '../../components/Header.jsx';
@@ -6,6 +6,7 @@ import download from '../../utils/download.js';
 import readFileAsync from '../../utils/readFileAsync.js';
 import request from '../../utils/request.js';
 import { transformImport } from '../../utils/transformImport.js';
+import { useDropdown } from '../../utils/useDropdown.js';
 import { requiresOfflineRestore, restoreCommentRelationships } from './relationships.js';
 
 const IMPORT_SOURCES = [
@@ -31,34 +32,11 @@ export default function Migration() {
   const [importLoading, setImportLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [importSource, setImportSource] = useState();
-  const [importDropOpen, setImportDropOpen] = useState(false);
+  const { open: importDropOpen, setOpen: setImportDropOpen, groupRef, toggleRef } = useDropdown();
 
   const { t } = useTranslation();
   const uploadRef = useRef(null);
-  const groupRef = useRef(null);
-  const toggleRef = useRef(null);
   const busy = Boolean(importLoading || exportLoading);
-
-  useEffect(() => {
-    if (!importDropOpen) return;
-    const dismiss = (event) => {
-      if (!groupRef.current?.contains(event.target)) setImportDropOpen(false);
-    };
-    const escape = (event) => {
-      if (event.key === 'Escape') {
-        setImportDropOpen(false);
-        toggleRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [importDropOpen]);
 
   const importDB = (source) => {
     setImportDropOpen(false);

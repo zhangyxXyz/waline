@@ -1,12 +1,12 @@
 // oxlint-disable no-underscore-dangle
-import React, { useContext, useMemo } from 'react';
+import React, { useContext } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, NavLink, useNavigate } from 'react-router';
 
-import { LANGUAGE_OPTIONS } from '../locales/index.js';
 import { buildAvatar } from '../pages/manage-comments/utils.js';
 import { ThemeContext } from '../utils/theme.js';
+import LanguageSwitcher from './LanguageSwitcher.jsx';
 import ThemeSwitcher from './ThemeSwitcher.jsx';
 
 const repository = 'https://github.com/zhangyxXyz/waline';
@@ -15,20 +15,10 @@ export default function Header() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const user = useSelector((state) => state.user);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const theme = useContext(ThemeContext);
   const version = user?.__version?.replace(/^v/u, '');
   const release = /^\d+\.\d+\.\d+-seiun$/u.test(version) ? `v${version}` : null;
-
-  const defaultLanguage = useMemo(() => {
-    const option = LANGUAGE_OPTIONS.find((option) => option.alias.includes(i18n.language));
-
-    return option?.value ?? '';
-  }, [i18n.language]);
-
-  const updateLanguage = (event) => {
-    i18n.changeLanguage(event.target.value);
-  };
 
   const onLogout = (event) => {
     event.preventDefault();
@@ -96,31 +86,7 @@ export default function Header() {
 
         <div className="operate">
           {theme && <ThemeSwitcher theme={theme} />}
-          <div className="language-select">
-            <svg
-              className="waline-language-icon"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <ellipse cx="12" cy="12" rx="4" ry="9" />
-              <path d="M3 12h18" />
-            </svg>
-            <select
-              aria-label={t('management.language')}
-              value={defaultLanguage}
-              onChange={updateLanguage}
-            >
-              {LANGUAGE_OPTIONS.map((options) => (
-                <option key={options.value} value={options.value}>
-                  {options.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <LanguageSwitcher />
           {user?.type ? (
             <Link to="/ui/profile" className="author">
               <img

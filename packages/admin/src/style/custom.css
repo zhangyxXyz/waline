@@ -73,43 +73,18 @@ body.waline-body {
   z-index: -1;
   inset: auto 0 0;
   width: 100%;
-  height: min(38vh, 360px);
-  overflow: hidden;
+  height: min(82vh, 880px);
   pointer-events: none;
-  fill: none;
-  stroke: var(--wa-accent);
-  stroke-width: 1.6;
-  stroke-dasharray: 0.1 9;
-  stroke-linecap: round;
-  opacity: 0.22;
-  mask-image: linear-gradient(transparent, black 34%, black 76%, transparent);
-}
-
-.waline-waves path {
-  vector-effect: non-scaling-stroke;
-}
-
-.waline-waves g + g {
-  opacity: 0.58;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .waline-waves g {
-    animation: waline-swell 19s ease-in-out infinite alternate;
-  }
-
-  .waline-waves g + g {
-    animation-duration: 25s;
-    animation-direction: alternate-reverse;
-  }
+  mask-image: linear-gradient(transparent, black 18%, black 85%, transparent);
+  animation: waline-swell 14s ease-in-out infinite alternate;
 }
 
 @keyframes waline-swell {
   from {
-    transform: translate(-7%, 3%);
+    transform: translateY(-2%);
   }
   to {
-    transform: translate(7%, -3%);
+    transform: translateY(2%);
   }
 }
 
@@ -226,12 +201,6 @@ a:hover {
   flex: none;
 }
 
-.typecho-head-nav .operate .language-select {
-  margin: 0;
-  padding: 0;
-}
-
-.typecho-head-nav .operate .language-select select,
 .typecho-head-nav .operate .author,
 .typecho-head-nav .operate button {
   box-sizing: border-box;
@@ -245,16 +214,6 @@ a:hover {
   font: inherit;
   line-height: 34px;
   cursor: pointer;
-}
-
-.typecho-head-nav .operate .language-select select {
-  max-width: 112px;
-  border-color: var(--wa-border);
-  background: var(--wa-surface);
-}
-
-.waline-language-icon {
-  display: none;
 }
 
 .typecho-head-nav .operate .exit {
@@ -493,13 +452,25 @@ textarea::placeholder {
   padding: 0;
 }
 
-.waline-transfer .dropdown-toggle svg {
+.dropdown-toggle svg {
+  flex: none;
   width: 16px;
   height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.waline-transfer .dropdown-toggle[aria-expanded='true'] svg {
+.dropdown-toggle[aria-expanded='true'] svg {
   transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dropdown-toggle svg {
+    transition: transform 160ms ease;
+  }
 }
 
 .waline-transfer .dropdown-menu:not([hidden]) {
@@ -667,6 +638,23 @@ select {
   padding-block: 0;
 }
 
+@media (forced-colors: none) {
+  .main select {
+    appearance: none;
+    padding-inline-end: 34px;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%238197b7' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-size: 16px;
+    background-position: right 10px center;
+  }
+
+  .main select:enabled:hover {
+    cursor: pointer;
+    border-color: var(--wa-accent);
+  }
+}
+
 .btn {
   height: auto;
   min-height: 34px;
@@ -699,11 +687,25 @@ select {
   background: var(--wa-primary-hover);
 }
 
+.typecho-list-operate .dropdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px 10px;
+}
+
+.typecho-list-operate .dropdown-menu:not([hidden]) {
+  display: block;
+  top: calc(100% + 6px);
+  max-width: calc(100vw - 108px);
+}
+
 .dropdown-menu {
+  box-sizing: border-box;
   min-width: 150px;
   padding: 6px;
   border: 1px solid var(--wa-border);
-  border-radius: var(--wa-radius-sm);
+  border-radius: var(--wa-radius-md);
   background: var(--wa-surface-strong);
   box-shadow: var(--wa-shadow);
 }
@@ -718,10 +720,14 @@ select {
   color: var(--wa-text);
   font: inherit;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  outline-offset: -2px;
   cursor: pointer;
 }
 
-.dropdown-menu button:hover {
+.dropdown-menu button:hover,
+.dropdown-menu button:focus-visible {
   background: var(--wa-accent-soft);
   color: var(--wa-accent-strong);
 }
@@ -1057,31 +1063,6 @@ button.operate-delete:hover {
     gap: 2px;
   }
 
-  .typecho-head-nav .operate .language-select {
-    display: grid;
-    position: relative;
-    width: 34px;
-    height: 36px;
-    place-items: center;
-    border-radius: var(--wa-radius-sm);
-  }
-
-  .typecho-head-nav .operate .language-select:focus-within {
-    outline: 2px solid var(--wa-accent);
-  }
-
-  .waline-language-icon {
-    display: block;
-    pointer-events: none;
-  }
-
-  .typecho-head-nav .operate .language-select select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    opacity: 0;
-  }
-
   .waline-brand {
     padding-left: 0;
   }
@@ -1105,7 +1086,6 @@ button.operate-delete:hover {
     width: 34px;
   }
 
-  .typecho-head-nav .operate .language-select select,
   .typecho-head-nav .operate .author,
   .typecho-head-nav .operate button {
     padding-inline: 5px;
