@@ -1,4 +1,9 @@
 {
+  "management.comments.loading": "正在載入評論…",
+  "management.comments.empty": "暫無符合條件的評論",
+  "management.comments.error": "無法載入評論，請重新整理後再試。",
+  "management.language": "語言",
+  "management.offlineRestore": "請離線還原這份備份，以保留私密評論、回覆關係和作者身分。未匯入任何資料。",
   "management.save": "儲存",
   "management.saving": "儲存中…",
   "management.close": "關閉提示",

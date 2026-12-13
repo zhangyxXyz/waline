@@ -9,6 +9,8 @@ import * as Icons from '../../components/icon';
 import { useCaptcha } from '../../components/useCaptcha.js';
 import { get2FAToken } from '../../services/user.js';
 import { emailRegistration, providerAllowed } from '../../utils/auth-settings.js';
+import { getAdminRedirect } from '../../utils/login-redirect.js';
+import { isTrustedOrigin } from '../../utils/popup.js';
 
 export default function Login() {
   const { t } = useTranslation();
@@ -37,14 +39,13 @@ export default function Login() {
     const defaultRedirect = isAdmin ? '/ui' : '/ui/profile';
     const redirect = isAdmin && query.get('redirect') ? query.get('redirect') : defaultRedirect;
 
-    const normalizedRedirect = redirect.replaceAll(/(^|[^:])\/{2,}/gu, '$1/');
-
-    if (/^https?:\/\//iu.test(normalizedRedirect)) {
+    if (/^https?:\/\//iu.test(redirect)) {
       try {
-        const redirectURL = new URL(normalizedRedirect);
-        const referrerHost = document.referrer ? new URL(document.referrer).host : '';
-
-        if (referrerHost && redirectURL.host === referrerHost) {
+        const redirectURL = new URL(redirect);
+        if (
+          redirectURL.origin === new URL(document.referrer).origin &&
+          isTrustedOrigin(redirectURL.origin)
+        ) {
           const token =
             localStorage.getItem('TOKEN') ?? sessionStorage.getItem('TOKEN') ?? window.TOKEN;
 
@@ -60,7 +61,7 @@ export default function Login() {
       }
     }
 
-    navigate(defaultRedirect);
+    navigate(getAdminRedirect(redirect, location.origin) ?? defaultRedirect);
   }, [user, query, navigate]);
 
   const onSubmit = async (event) => {
@@ -74,20 +75,23 @@ export default function Login() {
     const remember = event.target.remember.checked;
 
     if (!email) {
+      setLoading(false);
       return setError(t('please input email'));
     }
 
     if (!password) {
+      setLoading(false);
       return setError(t('please input password'));
     }
 
     if (event.target.code && !code) {
+      setLoading(false);
       return setError(t('please input 2fa code'));
     }
 
-    const token = await execute('login');
-
     try {
+      const token = await execute('login');
+
       await dispatch.user.login({
         email,
         password,
@@ -141,8 +145,6 @@ export default function Login() {
       </div>
       <div className="typecho-login-wrap">
         <div className="typecho-login">
-          {/* <h1><a href="http://waline.js.org" className="i-logo">Waline</a></h1> */}
-
           <form method="post" name="login" onSubmit={onSubmit}>
             <p>
               <label htmlFor="email" className="sr-only">

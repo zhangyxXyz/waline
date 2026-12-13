@@ -1,4 +1,9 @@
 {
+  "management.comments.loading": "Loading comments…",
+  "management.comments.empty": "No matching comments",
+  "management.comments.error": "Unable to load comments. Please refresh the page.",
+  "management.language": "Language",
+  "management.offlineRestore": "To preserve comment privacy, reply threads and authorship, restore this backup offline. Nothing has been imported.",
   "management.save": "Save",
   "management.saving": "Saving…",
   "management.close": "Dismiss",

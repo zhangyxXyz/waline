@@ -16,7 +16,7 @@ import {
   replyComment,
   updateComment,
 } from '../../services/comment.js';
-import { buildAvatar, formatDate, getPostUrl } from './utils.js';
+import { buildAvatar, formatDate, getCommentEditDraft, getPostUrl } from './utils.js';
 
 export default function ManageComments() {
   const { t } = useTranslation();
@@ -39,6 +39,7 @@ export default function ManageComments() {
   const [cmtHandler, setCmtHandler] = useState({});
   const [actDropStatus, setActDropStatus] = useState(false);
   const [commentIds, setCommentIds] = useState([]);
+  const [listStatus, setListStatus] = useState('loading');
   const [regionBusy, setRegionBusy] = useState(false);
   const [regionReport, setRegionReport] = useState(null);
   const [activePanel, setActivePanel] = useState('comments');
@@ -48,6 +49,11 @@ export default function ManageComments() {
     const timer = setTimeout(() => setRegionReport(null), 8000);
     return () => clearTimeout(timer);
   }, [regionReport, regionBusy]);
+
+  const refreshComments = () => {
+    // Changing the filter object identity re-runs the list effect for the current page.
+    dispatch({});
+  };
 
   const auditRegions = async () => {
     setRegionBusy(true);
@@ -62,8 +68,7 @@ export default function ManageComments() {
         for (const key of Object.keys(totals)) totals[key] += result[key];
         page = result.nextPage;
       }
-      const data = await getCommentList({ page: list.page, filter });
-      setList((current) => ({ ...current, ...data }));
+      refreshComments();
       setRegionReport({ key: 'region.auditResult', values: totals });
     } catch {
       setRegionReport({ key: 'region.auditFailed' });
@@ -71,6 +76,12 @@ export default function ManageComments() {
       setRegionBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (cmtHandler.action === 'edit' && cmtHandler.draft) {
+      editCommentRef.current = cmtHandler.draft;
+    }
+  }, [cmtHandler]);
 
   const FILTERS = [
     [
@@ -90,11 +101,40 @@ export default function ManageComments() {
     ],
   ];
 
+  const updateFilter = (key, type) => {
+    setList((current) => (current.page === 1 ? current : { ...current, page: 1 }));
+    dispatch({ [key]: type });
+  };
+
   useEffect(() => {
-    getCommentList({ page: list.page, filter }).then((data) => {
-      setList((list) => ({ ...list, ...data }));
+    const controller = new AbortController();
+
+    const loadComments = async () => {
+      setListStatus('loading');
       setCommentIds([]);
-    });
+      setActDropStatus(false);
+      try {
+        const data = await getCommentList({
+          page: list.page,
+          filter,
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted) return;
+        setList((current) => ({ ...current, ...data }));
+        setListStatus('ready');
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setListStatus('error');
+          // oxlint-disable-next-line no-console
+          console.error(err);
+        }
+      }
+    };
+
+    void loadComments();
+
+    return () => controller.abort();
   }, [filter, list.page]);
 
   const createActions = (comment) =>
@@ -107,29 +147,20 @@ export default function ManageComments() {
         async action() {
           if (comment) {
             await updateComment(comment.objectId, { status: 'approved' });
-            list.data = list.data.filter(({ objectId }) => objectId !== comment.objectId);
-            switch (comment.status) {
-              case 'waiting': {
-                list.waitingCount -= 1;
-                break;
-              }
-              case 'spam': {
-                list.spamCount -= 1;
-                break;
-              }
-              default: {
-                break;
-              }
-            }
-            setList({ ...list });
+            setList((current) => {
+              const data = current.data.filter(({ objectId }) => objectId !== comment.objectId);
+              let { waitingCount, spamCount } = current;
+
+              if (comment.status === 'waiting') waitingCount = Math.max(waitingCount - 1, 0);
+              if (comment.status === 'spam') spamCount = Math.max(spamCount - 1, 0);
+
+              return { ...current, data, waitingCount, spamCount };
+            });
           } else {
             await Promise.all(
               commentIds.map((objectId) => updateComment(objectId, { status: 'approved' })),
             );
-            getCommentList({ page: list.page, filter }).then((data) => {
-              setList({ ...list, ...data });
-              setCommentIds([]);
-            });
+            refreshComments();
           }
         },
       },
@@ -141,21 +172,18 @@ export default function ManageComments() {
         async action() {
           if (comment) {
             await updateComment(comment.objectId, { status: 'waiting' });
-            list.data = list.data.filter(({ objectId }) => objectId !== comment.objectId);
-            if (comment.status === 'spam') {
-              list.spamCount -= 1;
-            }
+            setList((current) => {
+              const data = current.data.filter(({ objectId }) => objectId !== comment.objectId);
+              const spamCount =
+                comment.status === 'spam' ? Math.max(current.spamCount - 1, 0) : current.spamCount;
 
-            list.waitingCount += 1;
-            setList({ ...list });
+              return { ...current, data, spamCount, waitingCount: current.waitingCount + 1 };
+            });
           } else {
             await Promise.all(
               commentIds.map((objectId) => updateComment(objectId, { status: 'waiting' })),
             );
-            getCommentList({ page: list.page, filter }).then((data) => {
-              setList({ ...list, ...data });
-              setCommentIds([]);
-            });
+            refreshComments();
           }
         },
       },
@@ -167,17 +195,16 @@ export default function ManageComments() {
         async action() {
           if (comment) {
             await updateComment(comment.objectId, { status: 'spam' });
-            list.data = list.data.filter(({ objectId }) => objectId !== comment.objectId);
-            list.spamCount += 1;
-            setList({ ...list });
+            setList((current) => ({
+              ...current,
+              data: current.data.filter(({ objectId }) => objectId !== comment.objectId),
+              spamCount: current.spamCount + 1,
+            }));
           } else {
             await Promise.all(
               commentIds.map((objectId) => updateComment(objectId, { status: 'spam' })),
             );
-            getCommentList({ page: list.page, filter }).then((data) => {
-              setList({ ...list, ...data });
-              setCommentIds([]);
-            });
+            refreshComments();
           }
         },
       },
@@ -190,13 +217,13 @@ export default function ManageComments() {
 
           const sticky = !comment.sticky;
 
-          list.data.forEach((cmt) => {
-            if (cmt.objectId === comment.objectId) {
-              cmt.sticky = sticky;
-            }
-          });
           await updateComment(comment.objectId, { sticky: sticky ? 1 : 0 });
-          setList({ ...list });
+          setList((current) => ({
+            ...current,
+            data: current.data.map((cmt) =>
+              cmt.objectId === comment.objectId ? { ...cmt, sticky } : cmt,
+            ),
+          }));
         },
       },
       {
@@ -204,13 +231,11 @@ export default function ManageComments() {
         show: comment,
         name: t('edit'),
         action() {
-          const handler = {};
-
-          if (cmtHandler.id !== comment.objectId && cmtHandler.action !== 'edit') {
-            handler.id = comment.objectId;
-            handler.action = 'edit';
-          }
-          setCmtHandler(handler);
+          setCmtHandler({
+            id: comment.objectId,
+            action: 'edit',
+            draft: getCommentEditDraft(comment),
+          });
         },
       },
       {
@@ -242,14 +267,13 @@ export default function ManageComments() {
 
           if (comment) {
             await deleteComment(comment.objectId);
-            list.data = list.data.filter(({ objectId }) => objectId !== comment.objectId);
-            setList({ ...list });
+            setList((current) => ({
+              ...current,
+              data: current.data.filter(({ objectId }) => objectId !== comment.objectId),
+            }));
           } else {
             await Promise.all(commentIds.map((id) => deleteComment(id)));
-            getCommentList({ page: list.page, filter }).then((data) => {
-              setList({ ...list, ...data });
-              setCommentIds([]);
-            });
+            refreshComments();
           }
         },
       },
@@ -264,37 +288,44 @@ export default function ManageComments() {
 
     const { display_name, email, url: link } = user;
 
-    await replyComment({
-      nick: display_name,
-      mail: email,
-      ua: navigator.userAgent,
-      link,
-      url,
-      comment,
-      pid,
-      rid: rid ?? pid,
-      at,
-    });
+    try {
+      await replyComment({
+        nick: display_name,
+        mail: email,
+        ua: navigator.userAgent,
+        link,
+        url,
+        comment,
+        pid,
+        rid: rid ?? pid,
+        at,
+      });
+    } catch {
+      alert(t('reply failed'));
+      return;
+    }
+
     location.reload();
-    // setCmtHandler({});
-    // setList({page: 1, totalPages: list.totalPages, spamCount: list.spamCount, data: []});
   };
 
   const onEditComment = async (idx) => {
     const comment = list.data[idx];
+    const draft = { ...editCommentRef.current };
+    const updated = await updateComment(comment.objectId, draft);
 
-    await updateComment(comment.objectId, editCommentRef.current);
     setList(({ data, ...rest }) => ({
       ...rest,
-      data: data.map((item, index) =>
-        index === idx ? { ...item, ...editCommentRef.current } : item,
+      data: data.map((item) =>
+        item.objectId === comment.objectId ? { ...item, ...updated } : item,
       ),
     }));
+    editCommentRef.current = {};
     setCmtHandler({});
   };
 
+  const comments = listStatus === 'ready' ? list.data : [];
   const allSelected =
-    list.data.length > 0 && list.data.every(({ objectId }) => commentIds.includes(objectId));
+    comments.length > 0 && comments.every(({ objectId }) => commentIds.includes(objectId));
 
   return (
     <>
@@ -406,7 +437,7 @@ export default function ManageComments() {
               className="col-mb-12 typecho-list"
               style={{ display: activePanel === 'comments' ? undefined : 'none' }}
             >
-              <div className="clear-fix">
+              <div className="waline-filters">
                 {FILTERS.map(([key, FILTER]) => (
                   <ul
                     key={key}
@@ -416,7 +447,11 @@ export default function ManageComments() {
                   >
                     {FILTER.map(({ type, name }) => (
                       <li className={cls({ current: type === filter[key] })} key={type}>
-                        <button type="button" onClick={() => dispatch({ [key]: type })}>
+                        <button
+                          type="button"
+                          aria-pressed={type === filter[key]}
+                          onClick={() => updateFilter(key, type)}
+                        >
                           {name}
                           {key === 'status' && type !== 'approved' && list[`${type}Count`] > 0 ? (
                             <span className="balloon">{list[`${type}Count`]}</span>
@@ -437,16 +472,17 @@ export default function ManageComments() {
                         type="checkbox"
                         className="typecho-table-select-all"
                         checked={allSelected}
+                        disabled={!comments.length}
                         onChange={() =>
-                          setCommentIds(
-                            allSelected ? [] : list.data.map(({ objectId }) => objectId),
-                          )
+                          setCommentIds(allSelected ? [] : comments.map(({ objectId }) => objectId))
                         }
                       />
                     </label>
                     <div className="btn-group btn-drop">
                       <button
                         className="btn dropdown-toggle btn-s"
+                        aria-expanded={actDropStatus}
+                        disabled={!commentIds.length}
                         type="button"
                         onClick={() => setActDropStatus(!actDropStatus)}
                       >
@@ -478,6 +514,7 @@ export default function ManageComments() {
                       type="text"
                       ref={keywordRef}
                       className="text-s"
+                      aria-label={t('please input keywords')}
                       placeholder={t('please input keywords')}
                     />{' '}
                     <button
@@ -485,7 +522,7 @@ export default function ManageComments() {
                       className="btn btn-s"
                       onClick={(event) => {
                         event.preventDefault();
-                        dispatch({ keyword: keywordRef.current.value });
+                        updateFilter('keyword', keywordRef.current.value);
                       }}
                     >
                       {t('filter')}
@@ -496,7 +533,10 @@ export default function ManageComments() {
 
               <form method="post" name="manage_comments" className="operate-form">
                 <div className="typecho-table-wrap">
-                  <table className="typecho-list-table">
+                  <table
+                    className="typecho-list-table waline-comments"
+                    aria-busy={listStatus === 'loading'}
+                  >
                     <colgroup>
                       <col width="3%" />
                       <col width="6%" />
@@ -512,7 +552,18 @@ export default function ManageComments() {
                       </tr>
                     </thead>
                     <tbody>
-                      {list.data.map(
+                      {!comments.length && (
+                        <tr>
+                          <td colSpan="4" className="waline-list-status">
+                            <output>
+                              {t(
+                                `management.comments.${listStatus === 'ready' ? 'empty' : listStatus}`,
+                              )}
+                            </output>
+                          </td>
+                        </tr>
+                      )}
+                      {comments.map(
                         (
                           {
                             objectId,
@@ -578,7 +629,7 @@ export default function ManageComments() {
                                       className="text-s w-100"
                                       type="text"
                                       name="url"
-                                      id={`comment-${objectId}-author`}
+                                      id={`comment-${objectId}-url`}
                                       defaultValue={link}
                                       onChange={(event) =>
                                         (editCommentRef.current.link = event.target.value)
@@ -626,7 +677,7 @@ export default function ManageComments() {
                             </tr>
                           ) : (
                             <tr id={`comment-${objectId}`} key={objectId}>
-                              <td style={{ verticalalign: 'top' }}>
+                              <td>
                                 <input
                                   type="checkbox"
                                   value={objectId}
@@ -641,7 +692,7 @@ export default function ManageComments() {
                                   }
                                 />
                               </td>
-                              <td style={{ verticalalign: 'top' }}>
+                              <td>
                                 <div className="comment-avatar">
                                   <img
                                     className="avatar"
@@ -652,7 +703,7 @@ export default function ManageComments() {
                                   />
                                 </div>
                               </td>
-                              <td style={{ verticalalign: 'top' }} className="comment-head">
+                              <td className="comment-head">
                                 <div className="comment-meta">
                                   <strong className="comment-author">
                                     {link ? (
@@ -681,7 +732,7 @@ export default function ManageComments() {
                                   <span>{addr}</span>
                                 </div>
                               </td>
-                              <td style={{ verticalalign: 'top' }} className="comment-body">
+                              <td className="comment-body">
                                 {visibility === 'private' && (
                                   <strong>
                                     {t('private reply', {
@@ -701,7 +752,7 @@ export default function ManageComments() {
                                   dangerouslySetInnerHTML={{ __html: comment }}
                                 />
                                 {cmtHandler.id === objectId && cmtHandler.action === 'reply' ? (
-                                  <form className="comment-reply">
+                                  <div className="comment-reply">
                                     <p>
                                       <label htmlFor="text" className="sr-only">
                                         {t('content')}
@@ -733,14 +784,17 @@ export default function ManageComments() {
                                       <button
                                         type="button"
                                         className="btn btn-s cancel"
-                                        onClick={() => setCmtHandler({})}
+                                        onClick={() => {
+                                          editCommentRef.current = {};
+                                          setCmtHandler({});
+                                        }}
                                       >
                                         {t('cancel')}
                                       </button>
                                     </p>
-                                  </form>
+                                  </div>
                                 ) : null}
-                                <div className="comment-action hidden-by-mouse">
+                                <div className="comment-action">
                                   {createActions({
                                     canReply,
                                     objectId,
@@ -749,6 +803,10 @@ export default function ManageComments() {
                                     rid,
                                     pid,
                                     sticky,
+                                    mail,
+                                    link,
+                                    comment,
+                                    orig,
                                   }).map(({ key, disable, name, action }) =>
                                     disable ? (
                                       <span className="weak" key={key}>
@@ -780,7 +838,7 @@ export default function ManageComments() {
                   <Paginator
                     current={list.page}
                     total={list.totalPages}
-                    onChange={(page) => setList({ ...list, page })}
+                    onChange={(page) => setList((current) => ({ ...current, page }))}
                   />
                 </form>
               </div>

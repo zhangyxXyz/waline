@@ -1,4 +1,9 @@
 {
+  "management.comments.loading": "正在加载评论…",
+  "management.comments.empty": "暂无符合条件的评论",
+  "management.comments.error": "无法加载评论，请刷新后重试。",
+  "management.language": "语言",
+  "management.offlineRestore": "请离线恢复这份备份，以保留私密评论、回复关系和作者身份。未导入任何数据。",
   "management.save": "保存",
   "management.saving": "保存中…",
   "management.close": "关闭提示",

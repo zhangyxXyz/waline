@@ -1,40 +1,27 @@
 // oxlint-disable no-underscore-dangle
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router';
+import { Link, NavLink, useNavigate } from 'react-router';
 
 import { LANGUAGE_OPTIONS } from '../locales/index.js';
 import { buildAvatar } from '../pages/manage-comments/utils.js';
+
+const repository = 'https://github.com/zhangyxXyz/waline';
 
 export default function Header() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const user = useSelector((state) => state.user);
   const { t, i18n } = useTranslation();
-  const [latestVersion, setLatestVersion] = useState(null);
+  const version = user?.__version?.replace(/^v/u, '');
+  const release = /^\d+\.\d+\.\d+-seiun$/u.test(version) ? `v${version}` : null;
 
   const defaultLanguage = useMemo(() => {
     const option = LANGUAGE_OPTIONS.find((option) => option.alias.includes(i18n.language));
 
     return option?.value ?? '';
   }, [i18n.language]);
-
-  useEffect(() => {
-    if (!user?.objectId || !user?.__version) {
-      return;
-    }
-
-    fetch('https://registry.npmjs.org/@waline/vercel/latest')
-      .then((resp) => resp.json())
-      .then((resp) => {
-        if (user.__version === resp.version) {
-          return;
-        }
-
-        setLatestVersion(resp.version);
-      });
-  }, [user?.objectId, user?.__version]);
 
   const updateLanguage = (event) => {
     i18n.changeLanguage(event.target.value);
@@ -66,11 +53,28 @@ export default function Header() {
       <div className="waline-header">
         <div className="waline-brand">
           <Link to={homePath} className="waline-brand-link">
-            <span className="waline-brand-mark" />
-            <span className="waline-brand-copy">
-              <strong>{siteName}</strong>
-            </span>
+            <svg className="waline-brand-mark" aria-hidden="true" viewBox="0 0 40 40">
+              <path
+                fill="currentColor"
+                d="M20 2a17.5 17.5 0 0 0-14.9 26.7L2 38l10.5-2.7A17.5 17.5 0 1 0 20 2Z"
+              />
+              <path
+                fill="white"
+                d="M17 8c1.3 7.5 2.5 9 10 10.3C19.5 19.6 18.3 21 17 29c-1.4-8-2.6-9.4-10-10.7C14.4 17 15.6 15.5 17 8Zm11-1c.7 3.4 1.3 4 4.5 4.6C29.3 12.3 28.7 13 28 16c-.7-3-1.3-3.7-4.5-4.4C26.7 11 27.3 10.4 28 7Z"
+              />
+            </svg>
+            <strong>{siteName}</strong>
           </Link>
+          <div className="waline-repository">
+            <a href={repository} target="_blank" rel="noreferrer">
+              Waline
+            </a>
+            {release && (
+              <a href={`${repository}/releases/tag/${release}`} target="_blank" rel="noreferrer">
+                {release}
+              </a>
+            )}
+          </div>
         </div>
 
         {user?.type === 'administrator' ? (
@@ -78,7 +82,9 @@ export default function Header() {
             <ul className="root">
               {navItems.map((item) => (
                 <li className="parent" key={item.to}>
-                  <Link to={item.to}>{item.label}</Link>
+                  <NavLink to={item.to} end>
+                    {item.label}
+                  </NavLink>
                 </li>
               ))}
             </ul>
@@ -87,7 +93,11 @@ export default function Header() {
 
         <div className="operate">
           <div className="language-select">
-            <select defaultValue={defaultLanguage} onChange={updateLanguage}>
+            <select
+              aria-label={t('management.language')}
+              value={defaultLanguage}
+              onChange={updateLanguage}
+            >
               {LANGUAGE_OPTIONS.map((options) => (
                 <option key={options.value} value={options.value}>
                   {options.label}
@@ -114,23 +124,7 @@ export default function Header() {
         </div>
       </div>
     </header>,
-    latestVersion ? (
-      <div className="upgrade-tips clear-fix" key="upgrade">
-        <Trans
-          i18nKey="new version tips"
-          defaults="New version @waline/vercel@{{version}} published, please upgrade it! Goto <a href='https://waline.js.org/en/advanced/faq.html#server' target='_blank'>FAQ</a> to find How to upgrade it."
-          components={{
-            // oxlint-disable-next-line id-length, jsx-a11y/anchor-is-valid, jsx-a11y/anchor-has-content
-            a: <a />,
-          }}
-          values={{
-            version: latestVersion,
-          }}
-          transKeepBasicHtmlNodesFor={['a']}
-        />
-      </div>
-    ) : null,
-    user?.type && window.WALINE_STORAGE === 'leancloud' ? (
+    user?.type && (window.WALINE_STORAGE ?? user.storage) === 'leancloud' ? (
       <div className="upgrade-tips clear-fix" key="leancloud-warning">
         <Trans
           i18nKey="leancloud warning"

@@ -25,6 +25,23 @@ const render = (user, child) => {
 };
 
 describe('admin navigation permissions', () => {
+  it('links the installed fork version to its release and marks the current route', () => {
+    vi.stubGlobal('window', { SITE_NAME: 'Test', WALINE_STORAGE: 'mysql' });
+    try {
+      const admin = { objectId: 'admin', type: 'administrator' };
+      const html = render({ ...admin, __version: '1.43.8-seiun' }, <Header />);
+      expect(html).toContain('href="https://github.com/zhangyxXyz/waline"');
+      expect(html).toContain(
+        'href="https://github.com/zhangyxXyz/waline/releases/tag/v1.43.8-seiun"',
+      );
+      expect(html.match(/aria-current="page"/gu)).toHaveLength(1);
+      expect(html).not.toContain('upgrade-tips');
+      expect(render({ ...admin, __version: '1.41.6' }, <Header />)).not.toContain('/releases/tag/');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([null, {}, { objectId: 'guest', type: 'guest' }])(
     'never renders protected children for an unauthorized account: %j',
     (user) => {

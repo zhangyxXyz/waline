@@ -1,6 +1,6 @@
 {
   "name": "@waline/admin",
-  "version": "0.34.2",
+  "version": "0.36.2-seiun",
   "description": "management system for waline",
   "keywords": [
     "comment",
@@ -9,14 +9,14 @@
     "valine",
     "waline"
   ],
-  "homepage": "https://github.com/walinejs/waline#readme",
+  "homepage": "https://github.com/zhangyxXyz/waline#readme",
   "bugs": {
-    "url": "https://github.com/walinejs/waline/issues"
+    "url": "https://github.com/zhangyxXyz/waline/issues"
   },
   "license": "MIT",
   "author": "lizheming <i@imnerd.org>",
   "repository": {
-    "url": "https://github.com/walinejs/waline.git",
+    "url": "https://github.com/zhangyxXyz/waline.git",
     "directory": "packages/admin"
   },
   "files": [
