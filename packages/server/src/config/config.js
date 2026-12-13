@@ -48,6 +48,7 @@ const {
 
   LEVELS,
   COMMENT_AUDIT,
+  LIKE_INC_MAX,
 } = process.env;
 
 let storage = null;
@@ -126,6 +127,7 @@ module.exports = {
     : 'province',
   regionShowCountry: ['1', 'true'].includes((REGION_SHOW_COUNTRY || '').toLowerCase()),
   levels: !LEVELS || isFalse(LEVELS) ? false : LEVELS.split(/\s*,\s*/u).map(Number),
+  likeIncMax: Number(LIKE_INC_MAX || 1),
 
   audit: COMMENT_AUDIT && !isFalse(COMMENT_AUDIT),
   avatarProxy,

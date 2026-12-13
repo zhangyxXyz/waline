@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseEmoji } from '../src/utils/markdown.js';
+import { parseEmoji, parseMarkdown } from '../src/utils/markdown.js';
 import { emojiMaps } from './__fixtures__/emojiMap.js';
+
+describe(parseMarkdown, () => {
+  it('does not return unsanitized preview HTML without a DOM', () => {
+    expect(parseMarkdown('**SSR**', { emojiMap: {}, highlighter: null, texRenderer: null })).toBe(
+      '',
+    );
+  });
+});
 
 describe(parseEmoji, () => {
   it('should not parse', () => {

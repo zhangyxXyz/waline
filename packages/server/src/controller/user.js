@@ -160,7 +160,7 @@ module.exports = class UserController extends BaseRest {
     if (email) {
       const user = await this.modelInstance.select({
         email,
-        objectId: ['!=', objectId],
+        objectId: ['!=', this.id || objectId],
       });
 
       if (!think.isEmpty(user)) {

@@ -166,7 +166,7 @@ export interface DeleteCommentOptions extends BaseAPIOptions {
    *
    * 待删除的评论对象 ID
    */
-  objectId: number;
+  objectId: string | number;
 }
 
 export interface DeleteCommentResponse extends ErrorStatusResponse {
@@ -242,8 +242,9 @@ export const getVisibilityPolicy = async ({
     errmsg?: string;
     data: VisibilityPolicy;
   };
-  if (!response.ok || result.errno !== 0 || !result.data?.revision)
-    {throw new Error(result.errmsg || 'visibilityUnavailable');}
+  if (!response.ok || result.errno !== 0 || !result.data?.revision) {
+    throw new Error(result.errmsg || 'visibilityUnavailable');
+  }
   return result.data;
 };
 export interface UpdateCommentOptions extends BaseAPIOptions {
@@ -259,7 +260,7 @@ export interface UpdateCommentOptions extends BaseAPIOptions {
    *
    * Comment ID
    */
-  objectId: number;
+  objectId: string | number;
 
   /**
    * 评论数据

@@ -3,7 +3,7 @@ const { normalizeOrder, toSqlOrder } = require('./order.js');
 const { readPredicate } = require('../comment-privacy.js');
 const visibilityEdit = require('../visibility-edit.js');
 
-module.exports = class extends Base {
+module.exports = class MySQLStorage extends Base {
   async withCounterTransaction(run) {
     if (this.inCounterTransaction) return run(this);
     const transaction = this.model(this.tableName);
@@ -67,7 +67,13 @@ module.exports = class extends Base {
   }
 
   getSqlOrder(order) {
-    return toSqlOrder(order);
+    // Group legacy NULL and zero together without rewriting stored comments.
+    if (this.constructor !== MySQLStorage) return toSqlOrder(order);
+    return toSqlOrder(
+      order.map((entry) =>
+        entry.field === 'sticky' ? { ...entry, field: 'COALESCE(`sticky`, 0)' } : entry,
+      ),
+    );
   }
 
   parseWhere(filter) {
@@ -130,8 +136,7 @@ module.exports = class extends Base {
     }
 
     if (field) {
-      field.push('id');
-      instance.field(field);
+      instance.field([...field, 'id']);
     }
 
     const data = await instance.select();

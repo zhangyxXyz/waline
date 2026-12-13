@@ -70,8 +70,10 @@ const formatCmt = async (
 
   const isAdmin = loginUser && loginUser.type === 'administrator';
 
-  if (loginUser) {
+  if (isAdmin || (active(loginUser) && same(loginUser.objectId, comment.user_id))) {
     comment.orig = comment.comment;
+  } else {
+    delete comment.orig;
   }
 
   if (isAdmin) {
@@ -675,7 +677,7 @@ module.exports = class CommentController extends BaseRest {
       return this.ctx.throw(400, 'visibilityUnsupported');
     }
     if (think.isBoolean(data.like)) {
-      const likeIncMax = this.config('LIKE_INC_MAX') || 1;
+      const likeIncMax = this.config('likeIncMax') || 1;
 
       data.like =
         (Number(oldData.like) || 0) + (data.like ? Math.ceil(Math.random() * likeIncMax) : -1);

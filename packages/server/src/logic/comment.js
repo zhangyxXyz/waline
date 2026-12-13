@@ -1,5 +1,5 @@
 const Base = require('./base.js');
-const { canRead, isPrivate } = require('../service/comment-privacy.js');
+const { canRead, isPrivate, same } = require('../service/comment-privacy.js');
 
 module.exports = class CommentLogic extends Base {
   checkAdmin() {
@@ -172,6 +172,13 @@ module.exports = class CommentLogic extends Base {
 
     // 1. like action
     if (think.isBoolean(data.like) && Object.keys(data).toString() === 'like') {
+      if (
+        ['waiting', 'spam'].includes(target.status) &&
+        userInfo.type !== 'administrator' &&
+        !same(target.user_id, userInfo.objectId)
+      ) {
+        return this.ctx.throw(404);
+      }
       if (isPrivate(target) && think.isEmpty(userInfo)) return this.ctx.throw(401);
       return;
     }

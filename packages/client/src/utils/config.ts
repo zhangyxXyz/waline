@@ -62,8 +62,7 @@ const withFallback = <T = unknown>(value: T | boolean | undefined, fallback: T):
 
 export const getConfig = ({
   serverURL,
-  // oxlint-disable-next-line typescript/no-useless-default-assignment
-  path = location.pathname,
+  path = typeof location === 'undefined' ? '/' : location.pathname,
   lang = typeof navigator === 'undefined' ? 'en-US' : navigator.language,
   locale,
   levelColors = {},
@@ -90,7 +89,7 @@ export const getConfig = ({
   search,
   reaction,
   ...more
-}: WalineProps): WalineConfig => ({
+}: Omit<WalineProps, 'path'> & { path?: string }): WalineConfig => ({
   serverURL: getServerURL(serverURL),
   path: decodePath(path),
   lang: getLang(lang),
@@ -100,7 +99,7 @@ export const getConfig = ({
   } as WalineLocale,
   wordLimit: getWordLimit(wordLimit),
   meta: getMeta(meta),
-  requiredMeta: getMeta(requiredMeta),
+  requiredMeta: getMeta(requiredMeta).filter((item) => getMeta(meta).includes(item)),
   dark,
   pageSize,
   commentSorting,

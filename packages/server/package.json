@@ -1,6 +1,6 @@
 {
   "name": "@waline/vercel",
-  "version": "1.41.6",
+  "version": "1.43.8-seiun",
   "description": "vercel server for waline comment system",
   "keywords": [
     "blog",
@@ -11,7 +11,7 @@
   "license": "MIT",
   "author": "lizheming <i@imnerd.org>",
   "repository": {
-    "url": "git+https://github.com/walinejs/waline.git",
+    "url": "git+https://github.com/zhangyxXyz/waline.git",
     "directory": "packages/server"
   },
   "publishConfig": {
@@ -31,7 +31,7 @@
     "@mdit/plugin-sub": "1.1.1",
     "@mdit/plugin-sup": "1.1.1",
     "akismet": "^2.0.7",
-    "dompurify": "3.4.15",
+    "dompurify": "3.5.0",
     "fast-csv": "^5.0.7",
     "form-data": "^4.0.6",
     "ip2region": "^2.3.0",

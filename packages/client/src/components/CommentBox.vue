@@ -34,6 +34,7 @@ import {
 } from '../composables/index.js';
 import { configKey } from '../config/index.js';
 import type { WalineSearchResult } from '../typings/index.js';
+import type { CommentOperation, CommentSubmitHandler } from '../utils/commentSubmission.js';
 import type { WalineEmojiConfig } from '../utils/index.js';
 import {
   getEmojisInfo,
@@ -61,43 +62,44 @@ const props = defineProps<{
   /** Current comment to be edited */
   edit?: WalineComment | null;
   /** Root comment id */
-  rootId?: number;
+  rootId?: string | number;
   /** Comment id to be replied */
-  replyId?: number;
+  replyId?: string | number;
   /** User name to be replied */
   replyUser?: string;
   canPrivateReply?: boolean;
   privateReply?: boolean;
+  onSubmitResult: CommentSubmitHandler;
 }>();
 
 const emit = defineEmits<{
   (event: 'log' | 'cancelEdit' | 'cancelReply'): void;
-  (event: 'submit', comment: WalineComment): void;
 }>();
 
 // oxlint-disable-next-line typescript/no-non-null-assertion
 const config = inject(configKey)!;
 const notify = (message: string): void => config.value.notify(message);
 
-const savedEditor = useEditor();
+const savedEditor = useEditor(props.edit);
 const userInfo = useUserInfo();
 // Keep each operation's draft in page memory, across editor remounts.
 const draftStore = inject(draftStoreKey, null);
 const draftKey = props.edit
   ? `edit:${props.edit.objectId}`
-  : props.replyId
-    ? `reply:${props.replyId}`
-    : 'root';
-const restoredDraft = draftKey ? draftStore?.get(draftKey) : undefined;
+  : props.replyId == null
+    ? 'root'
+    : `reply:${props.replyId}`;
+const restoredDraft = draftStore?.get(draftKey);
 const draft = reactive(
   restoredDraft || {
-    text: props.edit || props.replyId ? '' : savedEditor.value,
+    text: props.replyId == null ? savedEditor.value : '',
     privateSelected: false,
     visibility: props.edit?.visibility || 'public',
   },
 );
-if (draftKey) draftStore?.set(draftKey, draft);
+draftStore?.set(draftKey, draft);
 const privateDraft = toRef(draft, 'text');
+let profileWindow: Window | null = null;
 let unmounted = false;
 onUnmounted(() => {
   unmounted = true;
@@ -143,7 +145,7 @@ const privateBlockedReason = computed(() => {
   return props.privateReply ? 'visibilityParent' : '';
 });
 const visibilityMessage = (reason: string): string => {
-  const key = reason.match(/\bvisibility[A-Z]\w*$/)?.[0] || reason;
+  const key = reason.match(/\bvisibility[A-Z]\w*$/u)?.[0] || reason;
   return (config.value.locale as unknown as Record<string, string>)[key] || reason;
 };
 const onPrivateClick = (event: MouseEvent): void => {
@@ -173,7 +175,7 @@ const editor = computed({
 watch(
   [editor, isPrivate],
   ([text, privateMode]) => {
-    if (!props.edit && !props.replyId) savedEditor.value = privateMode ? '' : text;
+    if (!props.edit && props.replyId == null) savedEditor.value = privateMode ? '' : text;
   },
   { immediate: true, flush: 'sync' },
 );
@@ -226,6 +228,7 @@ const previewText = ref('');
 watch(
   () => userInfo.value.token,
   () => {
+    profileWindow = null;
     privateDraft.value = '';
     previewText.value = '';
     privateSelected.value = false;
@@ -350,8 +353,16 @@ const syncUserMeta = ({ link, mail, nick }: Partial<WalineCommentData>): void =>
 
 // oxlint-disable-next-line complexity, max-statements
 const submitComment = async (): Promise<void> => {
+  if (isSubmitting.value) return;
+
   const submitToken = userInfo.value.token;
-  const { serverURL, lang, login, wordLimit, requiredMeta, recaptchaV3Key, turnstileKey } =
+  const { edit, replyId, rootId, replyUser, onSubmitResult } = props;
+  const operation: CommentOperation = edit
+    ? { type: 'edit', objectId: edit.objectId }
+    : { type: replyId != null && rootId != null ? 'reply' : 'post' };
+  const submittedDraft = editor.value;
+
+  const { serverURL, lang, login, wordLimit, requiredMeta, recaptchaV3Key, turnstileKey, path } =
     config.value;
 
   const comment: WalineCommentData = {
@@ -359,11 +370,11 @@ const submitComment = async (): Promise<void> => {
     nick: userMeta.value.nick,
     mail: userMeta.value.mail,
     link: userMeta.value.link,
-    url: config.value.path,
-    ua: await userAgent(),
+    url: path,
+    ua: '',
   };
 
-  if (!props.edit) {
+  if (operation.type !== 'edit') {
     // https://github.com/walinejs/waline/issues/2163
     if (userInfo.value.token) {
       // login user
@@ -423,16 +434,18 @@ const submitComment = async (): Promise<void> => {
 
   comment.comment = parseEmoji(comment.comment, emoji.value.map);
 
-  if (props.replyId && props.rootId) {
-    comment.pid = props.replyId;
-    comment.rid = props.rootId;
-    comment.at = props.replyUser;
+  if (operation.type === 'reply') {
+    comment.pid = replyId;
+    comment.rid = rootId;
+    comment.at = replyUser;
   }
   if (!props.edit && isPrivate.value) comment.visibility = 'private';
 
   isSubmitting.value = true;
 
   try {
+    comment.ua = await userAgent();
+
     if (recaptchaV3Key) {
       comment.recaptchaV3 = await useReCaptcha(recaptchaV3Key).execute('social');
     }
@@ -459,26 +472,29 @@ const submitComment = async (): Promise<void> => {
         : comment,
     };
 
-    const response = await (props.edit
+    const response = await (operation.type === 'edit'
       ? updateComment({
-          objectId: props.edit.objectId,
+          objectId: operation.objectId,
           ...options,
         })
       : addComment({ ...options, comment }));
 
     isSubmitting.value = false;
 
-    if (unmounted || submitToken !== userInfo.value.token) return;
+    if (submitToken !== userInfo.value.token) return;
     if (response.errmsg) {
       notify(visibilityMessage(response.errmsg));
 
       return;
     }
 
+    // The editor can unmount while saving, so apply the result via the captured callback.
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    emit('submit', response.data!);
+    onSubmitResult({ operation, comment: response.data!, path, serverURL });
 
-    if (props.edit || props.replyId) draftStore?.delete(draftKey);
+    if (unmounted || editor.value !== submittedDraft) return;
+
+    if (props.edit || props.replyId != null) draftStore?.delete(draftKey);
 
     editor.value = '';
 
@@ -487,12 +503,10 @@ const submitComment = async (): Promise<void> => {
     // ensure changes are applied to dom to avoid  https://github.com/walinejs/waline/issues/2371
     await nextTick();
 
-    if (props.replyId) {
-      emit('cancelReply');
-    }
-    if (props.edit?.objectId) {
-      emit('cancelEdit');
-    }
+    if (unmounted) return;
+
+    if (operation.type === 'reply') emit('cancelReply');
+    if (operation.type === 'edit') emit('cancelEdit');
   } catch (err: unknown) {
     isSubmitting.value = false;
 
@@ -544,13 +558,16 @@ const onProfile = (event: Event): void => {
     lng: lang,
     token: userInfo.value.token,
   });
-  const handler = window.open(
+  profileWindow = window.open(
     `${serverURL}/ui/profile?${query.toString()}`,
     '_blank',
     `width=${width},height=${height},left=${left},top=${top},scrollbars=no,resizable=no,status=no,location=no,toolbar=no,menubar=no`,
   );
 
-  handler?.postMessage({ type: 'TOKEN', data: userInfo.value.token }, '*');
+  profileWindow?.postMessage(
+    { type: 'TOKEN', data: userInfo.value.token },
+    new URL(serverURL, location.href).origin,
+  );
 };
 
 const popupHandler = (event: MouseEvent): void => {
@@ -582,23 +599,22 @@ const onImageWallScroll = async (event: Event): Promise<void> => {
 
   searchResults.loading = true;
 
-  const searchResult =
-    searchOptions.more && searchResults.list.length > 0
-      ? await searchOptions.more(keyword, searchResults.list.length)
-      : await searchOptions.search(keyword);
-
-  if (searchResult.length > 0) {
-    searchResults.list = [
-      ...searchResults.list,
-      ...(searchOptions.more && searchResults.list.length > 0
+  try {
+    const nextPage =
+      searchOptions.more && searchResults.list.length > 0
         ? await searchOptions.more(keyword, searchResults.list.length)
-        : await searchOptions.search(keyword)),
-    ];
-  } else {
-    isImageListEnd.value = true;
-  }
+        : await searchOptions.search(keyword);
 
-  searchResults.loading = false;
+    if (nextPage.length > 0) {
+      searchResults.list = [...searchResults.list, ...nextPage];
+    } else {
+      isImageListEnd.value = true;
+    }
+  } catch {
+    // Keep the current results and retry on the next scroll.
+  } finally {
+    searchResults.loading = false;
+  }
 
   setTimeout(() => {
     (event.target as HTMLDivElement).scrollTop = scrollTop;
@@ -612,18 +628,26 @@ const onGifSearch = useDebounceFn((event: Event) => {
 }, 300);
 
 useEventListener('click', popupHandler);
-useEventListener('message', ({ data }: { data: { type: 'profile'; data: UserInfo } }) => {
-  if (data?.type !== 'profile') {
-    return;
-  }
+useEventListener(
+  'message',
+  ({ data, origin, source }: MessageEvent<{ type: 'profile'; data: UserInfo }>) => {
+    if (
+      !profileWindow ||
+      source !== profileWindow ||
+      origin !== new URL(config.value.serverURL, location.href).origin ||
+      data?.type !== 'profile'
+    ) {
+      return;
+    }
 
-  userInfo.value = { ...userInfo.value, ...data.data };
-  syncUserMeta({
-    nick: userInfo.value.display_name,
-    mail: userInfo.value.email,
-    link: userInfo.value.url,
-  });
-});
+    userInfo.value = { ...userInfo.value, ...data.data };
+    syncUserMeta({
+      nick: userInfo.value.display_name,
+      mail: userInfo.value.email,
+      link: userInfo.value.url,
+    });
+  },
+);
 
 // start tracking comment word number
 watchImmediate([config, wordNumber], ([config, wordNumber]) => {
@@ -667,24 +691,43 @@ watch(showGif, async (value) => {
   searchResults.loading = false;
 });
 
-onMounted(() => {
-  if (props.edit?.objectId && !restoredDraft) {
-    editor.value = restoreEmoji(props.edit.orig, emoji.value.map);
+// An edit can contain another author's raw Markdown. Only preview edits
+// when the signed-in user owns the comment.
+const canPreview = computed(
+  () =>
+    !props.edit ||
+    Boolean(
+      userInfo.value.token && props.edit.user_id && props.edit.user_id === userInfo.value.objectId,
+    ),
+);
+
+const updatePreview = (value: string): void => {
+  if (!showPreview.value || !canPreview.value || unmounted) {
+    previewText.value = '';
+
+    return;
   }
 
+  const { highlighter, texRenderer } = config.value;
+
+  previewText.value = parseMarkdown(value, {
+    emojiMap: emoji.value.map,
+    highlighter,
+    texRenderer,
+  });
+};
+
+const updatePreviewDebounced = useDebounceFn(() => updatePreview(editor.value), 150);
+
+onMounted(() => {
   // watch editor
   watchImmediate(
     () => editor.value,
     (value) => {
-      const { highlighter, texRenderer } = config.value;
-
       content.value = value;
-      previewText.value = parseMarkdown(value, {
-        emojiMap: emoji.value.map,
-        highlighter,
-        texRenderer,
-      });
       wordNumber.value = getWordNumber(value);
+
+      if (showPreview.value) updatePreviewDebounced();
 
       // oxlint-disable-next-line typescript/no-non-null-assertion
       if (value) autosize(textAreaRef.value!);
@@ -693,15 +736,28 @@ onMounted(() => {
     },
   );
 
+  watch(showPreview, (visible) => {
+    if (visible) updatePreview(editor.value);
+    else previewText.value = '';
+  });
+
   // watch emoji value change
   watchImmediate(
     () => config.value.emoji,
-    async (emojiConfig) => {
-      emoji.value = await getEmojisInfo(emojiConfig);
+    async (emojiConfig, _previous, onCleanup) => {
+      let stale = false;
+      onCleanup(() => {
+        stale = true;
+      });
+      const info = await getEmojisInfo(emojiConfig);
+      if (stale) return;
+      emoji.value = info;
       // Loading the emoji catalog must not overwrite edits made in the meantime.
-      if (props.edit?.objectId && editor.value === props.edit.orig) {
-        editor.value = restoreEmoji(props.edit.orig, emoji.value.map);
+      const original = props.edit?.orig;
+      if (original != null && editor.value === original) {
+        editor.value = restoreEmoji(original, emoji.value.map);
       }
+      if (showPreview.value) updatePreviewDebounced();
     },
   );
 });
@@ -795,13 +851,14 @@ onMounted(() => {
         ref="textarea"
         v-model="editor"
         class="wl-editor"
+        :aria-label="locale.placeholder"
         :placeholder="replyUser ? `@${replyUser}` : locale.placeholder"
         @keydown="onEditorKeyDown"
         @drop="onEditorDrop"
         @paste="onEditorPaste"
       />
 
-      <div v-show="showPreview" class="wl-preview">
+      <div v-if="canPreview && showPreview" class="wl-preview">
         <hr />
 
         <h4>{{ locale.preview }}:</h4>
@@ -867,8 +924,10 @@ onMounted(() => {
           </label>
 
           <button
+            v-if="canPreview"
             type="button"
-            class="wl-action"
+            class="wl-action wl-preview-toggle"
+            :aria-pressed="showPreview"
             :class="{ active: showPreview }"
             :title="locale.preview"
             @click="showPreview = !showPreview"

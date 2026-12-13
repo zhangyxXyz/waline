@@ -10,6 +10,8 @@ import { createDraftStore, draftStoreKey } from '../composables/drafts.js';
 import { useLikeStorage, useUserInfo } from '../composables/index.js';
 import { configKey, sortingMethods, sortKeyMap } from '../config/index.js';
 import type { WalineCommentSorting, WalineProps } from '../typings/index.js';
+import type { CommentSubmitHandler } from '../utils/commentSubmission.js';
+import { applyCommentSubmission } from '../utils/commentSubmission.js';
 import { getConfig, getDarkStyle } from '../utils/index.js';
 import { version } from '../version.js';
 import ArticleReaction from './ArticleReaction.vue';
@@ -32,12 +34,12 @@ const totalPages = ref(0);
 
 const config = computed(() => getConfig(props as WalineProps));
 const draftStore = createDraftStore();
-let contextVersion = 0;
+const contextVersion = ref(0);
 provide(draftStoreKey, draftStore);
 watch(
   () => [config.value.serverURL, config.value.path, userInfo.value.token],
   () => {
-    contextVersion += 1;
+    contextVersion.value += 1;
     draftStore.clear();
   },
   { flush: 'sync' },
@@ -53,6 +55,17 @@ const edit = ref<WalineComment | null>(null);
 const darkmodeStyle = computed(() => getDarkStyle(config.value.dark));
 
 const i18n = computed(() => config.value.locale);
+
+// Arabic is written right to left; other languages keep the host page direction.
+const dir = computed(() => (/^ar(?:-|$)/iu.test(config.value.lang) ? 'rtl' : undefined));
+
+const actionError = ref('');
+
+const handleActionError = (error: unknown): void => {
+  actionError.value = error instanceof Error ? error.message : String(error);
+  // oxlint-disable-next-line no-console
+  console.error(error);
+};
 
 useStyleTag(darkmodeStyle, { id: 'waline-darkmode' });
 
@@ -150,24 +163,21 @@ const onEdit = (comment: WalineComment | null): void => {
   edit.value = comment;
 };
 
-const onSubmit = (comment: WalineComment): void => {
-  if (edit.value) {
-    edit.value.comment = comment.comment;
-    edit.value.orig = comment.orig;
-  } else if ('rid' in comment) {
-    const repliedComment = data.value.find(({ objectId }) => objectId === comment.rid);
-
-    if (repliedComment) {
-      if (!Array.isArray(repliedComment.children)) repliedComment.children = [];
-      repliedComment.children.push(comment);
+const onSubmit = computed<CommentSubmitHandler>(() => {
+  const version = contextVersion.value;
+  return ({ operation, comment, path, serverURL }): void => {
+    if (
+      version !== contextVersion.value ||
+      path !== config.value.path ||
+      serverURL !== config.value.serverURL
+    ) {
+      return;
     }
-    count.value += 1;
-  } else {
-    data.value.unshift(comment);
-    count.value += 1;
-  }
-  getCommentData(page.value, true);
-};
+
+    count.value += applyCommentSubmission(data.value, operation, comment);
+    getCommentData(page.value, true);
+  };
+});
 
 const onStatusChange = async ({
   comment,
@@ -178,40 +188,56 @@ const onStatusChange = async ({
 }): Promise<void> => {
   if (comment.status === status) return;
 
+  actionError.value = '';
+
   const { serverURL, lang } = config.value;
 
-  await updateComment({
-    serverURL,
-    lang,
-    token: userInfo.value.token,
-    objectId: comment.objectId,
-    comment: { status },
-  });
+  try {
+    await updateComment({
+      serverURL,
+      lang,
+      token: userInfo.value.token,
+      objectId: comment.objectId,
+      comment: { status },
+    });
 
-  comment.status = status;
+    comment.status = status;
+  } catch (err) {
+    handleActionError(err);
+  }
 };
 
 const onSticky = async (comment: WalineComment): Promise<void> => {
   if ('rid' in comment) return;
 
+  actionError.value = '';
+
   const { serverURL, lang } = config.value;
 
-  await updateComment({
-    serverURL,
-    lang,
-    token: userInfo.value.token,
-    objectId: comment.objectId,
-    comment: { sticky: comment.sticky ? 0 : 1 },
-  });
+  try {
+    await updateComment({
+      serverURL,
+      lang,
+      token: userInfo.value.token,
+      objectId: comment.objectId,
+      comment: { sticky: comment.sticky ? 0 : 1 },
+    });
 
-  comment.sticky = !comment.sticky;
+    comment.sticky = !comment.sticky;
+  } catch (err) {
+    handleActionError(err);
+  }
 };
 
-const onDelete = async ({ objectId }: WalineComment): Promise<void> => {
-  if (!confirm('Are you sure you want to delete this comment?')) return;
+const onDelete = async (comment: WalineComment): Promise<void> => {
+  const { objectId } = comment;
+
+  if (!confirm(i18n.value.deleteConfirm ?? 'Are you sure you want to delete this comment?')) return;
+
+  actionError.value = '';
 
   const { serverURL, lang } = config.value;
-  const version = contextVersion;
+  const version = contextVersion.value;
 
   try {
     await deleteComment({
@@ -220,7 +246,7 @@ const onDelete = async ({ objectId }: WalineComment): Promise<void> => {
       token: userInfo.value.token,
       objectId,
     });
-    if (version !== contextVersion) return;
+    if (version !== contextVersion.value) return;
 
     const removed = (comment: WalineComment): boolean =>
       comment.objectId === objectId ||
@@ -237,34 +263,40 @@ const onDelete = async ({ objectId }: WalineComment): Promise<void> => {
     if (edit.value && removed(edit.value)) edit.value = null;
     getCommentData(page.value, true);
   } catch (err: unknown) {
-    if (version === contextVersion) config.value.notify((err as Error).message);
+    if (version === contextVersion.value) config.value.notify((err as Error).message);
   }
 };
 
 const onLike = async (comment: WalineComment): Promise<void> => {
+  actionError.value = '';
+
   const { serverURL, lang } = config.value;
   const { objectId } = comment;
   const hasLiked = likeStorage.value.includes(objectId);
 
-  await updateComment({
-    serverURL,
-    lang,
-    objectId,
-    token: userInfo.value.token,
-    comment: { like: !hasLiked },
-  });
+  try {
+    await updateComment({
+      serverURL,
+      lang,
+      objectId,
+      token: userInfo.value.token,
+      comment: { like: !hasLiked },
+    });
 
-  if (hasLiked) {
-    likeStorage.value = likeStorage.value.filter((id) => id !== objectId);
-  } else {
-    likeStorage.value = [...likeStorage.value, objectId];
+    if (hasLiked) {
+      likeStorage.value = likeStorage.value.filter((id) => id !== objectId);
+    } else {
+      likeStorage.value = [...likeStorage.value, objectId];
 
-    if (likeStorage.value.length > 50) {
-      likeStorage.value = likeStorage.value.slice(-50);
+      if (likeStorage.value.length > 50) {
+        likeStorage.value = likeStorage.value.slice(-50);
+      }
     }
-  }
 
-  comment.like = Math.max(0, (comment.like || 0) + (hasLiked ? -1 : 1));
+    comment.like = Math.max(0, (comment.like || 0) + (hasLiked ? -1 : 1));
+  } catch (err) {
+    handleActionError(err);
+  }
 };
 
 provide(configKey, config);
@@ -312,19 +344,23 @@ onMounted(async () => {
   );
 });
 onUnmounted(() => {
-  contextVersion += 1;
+  contextVersion.value += 1;
   abort?.();
 });
 </script>
 
 <template>
-  <div data-waline>
+  <div data-waline :dir="dir">
+    <div v-if="actionError" class="wl-operation" role="alert">
+      <span v-text="actionError" />
+    </div>
+
     <ArticleReaction />
 
     <CommentBox
       v-if="!serviceClosed && !reply && !edit"
       @log="refreshComments"
-      @submit="onSubmit"
+      :on-submit-result="onSubmit"
     />
 
     <div class="wl-meta-head">
@@ -338,7 +374,12 @@ onUnmounted(() => {
           v-for="item in sortingMethods"
           :key="item"
           :class="[item === commentSortingRef ? 'active' : '']"
+          role="button"
+          tabindex="0"
+          :aria-pressed="item === commentSortingRef"
           @click="onSortByChange(item)"
+          @keydown.enter.prevent="onSortByChange(item)"
+          @keydown.space.prevent="onSortByChange(item)"
         >
           {{ i18n[item] }}
         </li>
@@ -353,10 +394,10 @@ onUnmounted(() => {
         :comment="comment"
         :reply="reply"
         :edit="edit"
+        :on-submit-result="onSubmit"
         @log="refreshComments"
         @reply="onReply"
         @edit="onEdit"
-        @submit="onSubmit"
         @status="onStatusChange"
         @delete="onDelete"
         @sticky="onSticky"
@@ -385,7 +426,7 @@ onUnmounted(() => {
           :href="`${config.serverURL}/api/comment/rss?path=${encodeURIComponent(config.path)}`"
           target="_blank"
           rel="noopener noreferrer"
-          :alt="i18n.subPostComment"
+          :aria-label="i18n.subPostComment"
         >
           <RssIcon />
           <span v-text="i18n.subPostComment" />
@@ -395,7 +436,7 @@ onUnmounted(() => {
           :href="`${config.serverURL}/api/comment/rss`"
           target="_blank"
           rel="noopener noreferrer"
-          :alt="i18n.subSiteComment"
+          :aria-label="i18n.subSiteComment"
         >
           <RssIcon />
           <span v-text="i18n.subSiteComment" />
@@ -405,7 +446,7 @@ onUnmounted(() => {
       <!-- Copyright Information -->
       <div v-if="!config.noCopyright" class="wl-power">
         Powered by
-        <a href="https://github.com/walinejs/waline" target="_blank" rel="noopener noreferrer">
+        <a href="https://github.com/zhangyxXyz/waline" target="_blank" rel="noopener noreferrer">
           Waline
         </a>
         v{{ version }}

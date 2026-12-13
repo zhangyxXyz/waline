@@ -6,6 +6,7 @@ import { computed, inject } from 'vue';
 import { useLikeStorage, useUserInfo } from '../composables/index.js';
 import { configKey } from '../config/index.js';
 import { getBadgeStyle } from '../utils/badge.js';
+import type { CommentSubmitHandler } from '../utils/commentSubmission.js';
 import { getTimeAgo, isLinkHttp } from '../utils/index.js';
 import { getLevelLabel } from '../utils/level.js';
 import CommentBox from './CommentBox.vue';
@@ -24,20 +25,22 @@ const {
   edit = null,
   rootId,
   reply = null,
+  onSubmitResult,
 } = defineProps<{
   /** Comment data */
   comment: WalineComment;
   /** Current comment to be edited */
   edit?: WalineComment | null;
   /** Root comment id */
-  rootId: number;
+  rootId: string | number;
   /** Current comment to be replied */
   reply?: WalineComment | null;
+  onSubmitResult: CommentSubmitHandler;
 }>();
 
 const emit = defineEmits<{
   (event: 'log'): void;
-  (event: 'submit' | 'delete' | 'like' | 'sticky', comment: WalineComment): void;
+  (event: 'delete' | 'like' | 'sticky', comment: WalineComment): void;
   (event: 'edit' | 'reply', comment: WalineComment | null): void;
   (event: 'status', statusInfo: { status: WalineCommentStatus; comment: WalineComment }): void;
 }>();
@@ -130,11 +133,21 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
 
         <div class="wl-comment-actions">
           <template v-if="isAdmin || isOwner">
-            <button type="button" class="wl-edit" @click="emit('edit', comment)">
+            <button
+              type="button"
+              class="wl-edit"
+              aria-label="Edit comment"
+              @click="emit('edit', comment)"
+            >
               <EditIcon />
             </button>
 
-            <button type="button" class="wl-delete" @click="emit('delete', comment)">
+            <button
+              type="button"
+              class="wl-delete"
+              aria-label="Delete comment"
+              @click="emit('delete', comment)"
+            >
               <DeleteIcon />
             </button>
           </template>
@@ -143,6 +156,7 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
             role="button"
             class="wl-rss"
             :title="locale.subscribeToReplies"
+            :aria-label="locale.subscribeToReplies"
             v-if="isOwner && !config.noRss && comment.visibility !== 'private'"
             :href="`${config.serverURL}/api/comment/rss?user_id=${comment.user_id}`"
             target="_blank"
@@ -155,6 +169,7 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
             type="button"
             class="wl-like"
             :title="like ? locale.cancelLike : locale.like"
+            :aria-label="like ? locale.cancelLike : locale.like"
             @click="emit('like', comment)"
           >
             <LikeIcon :active="like" />
@@ -167,6 +182,7 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
             class="wl-reply"
             :class="{ active: isReplyingCurrent }"
             :title="isReplyingCurrent ? locale.cancelReply : locale.reply"
+            :aria-label="isReplyingCurrent ? locale.cancelReply : locale.reply"
             @click="emit('reply', isReplyingCurrent ? null : comment)"
           >
             <ReplyIcon />
@@ -234,16 +250,16 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
       >
         <CommentBox
           :key="`${isEditingCurrent ? 'edit' : 'reply'}:${comment.objectId}`"
-          :edit="edit"
-          :reply-id="reply?.objectId"
+          :edit="isEditingCurrent ? edit : null"
+          :reply-id="isEditingCurrent ? undefined : reply?.objectId"
           :reply-user="comment.nick"
           :root-id="rootId"
+          :on-submit-result="onSubmitResult"
           :can-private-reply="comment.canPrivateReply"
           :private-reply="comment.visibility === 'private'"
           @log="emit('log')"
           @cancel-reply="emit('reply', null)"
           @cancel-edit="emit('edit', null)"
-          @submit="emit('submit', $event)"
         />
       </div>
 
@@ -255,6 +271,7 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
           :reply="reply"
           :edit="edit"
           :root-id="rootId"
+          :on-submit-result="onSubmitResult"
           @log="emit('log')"
           @delete="emit('delete', $event)"
           @edit="emit('edit', $event)"
@@ -262,7 +279,6 @@ const isEditingCurrent = computed(() => comment.objectId === edit?.objectId);
           @reply="emit('reply', $event)"
           @status="emit('status', $event)"
           @sticky="emit('sticky', $event)"
-          @submit="emit('submit', $event)"
         />
       </div>
     </div>

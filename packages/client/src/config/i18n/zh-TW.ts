@@ -54,6 +54,7 @@ const locale = generateLocale([
   '訂閱此文章的評論',
   '訂閱本站的評論',
   '訂閱您的評論回覆',
+  '確定要刪除這則留言嗎？',
 ]);
 
 export default {

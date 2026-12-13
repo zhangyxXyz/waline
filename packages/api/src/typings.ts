@@ -29,14 +29,14 @@ export interface WalineCommentData {
    * Only available when replying comment
    */
 
-  pid?: number;
+  pid?: string | number;
 
   /**
    * Root comment id
    *
    * Only available when replying comment
    */
-  rid?: number;
+  rid?: string | number;
 
   /**
    * User id being at
@@ -58,7 +58,7 @@ export interface BaseWalineResponseComment {
   canPrivateReply?: boolean;
   canReply?: boolean;
   /** Comment object ID */
-  objectId: number;
+  objectId: string | number;
 
   /** Timestamp of the comment */
   time: number;
@@ -67,11 +67,11 @@ export interface BaseWalineResponseComment {
   comment: string;
 
   /**
-   * Original comment content
+   * Original comment content, only for the author and administrators
    *
-   * 原始评论内容
+   * 原始评论内容，仅作者和管理员可见
    */
-  orig: string;
+  orig?: string;
 
   /**
    * Comment like number
@@ -106,7 +106,7 @@ export interface BaseWalineResponseComment {
    * 仅在登录用户时可用
    */
   // FIXME: Rename it to `userId`
-  user_id?: number;
+  user_id?: string | number;
 
   /**
    * User location
@@ -118,20 +118,25 @@ export interface BaseWalineResponseComment {
   addr?: string;
 
   /**
-   * User browser
+   * Raw User-Agent, available only to administrators.
    *
-   * Not available with `DISABLE_USERAGENT=true` 用户浏览器
+   * 原始 UA，仅管理员可见。
+   */
+  ua?: string;
+
+  /**
+   * Browser derived from the User-Agent. With `DISABLE_USERAGENT=true`, only administrators receive
+   * this field.
    *
-   * `DISABLE_USERAGENT=true` 时不可用
+   * 从 UA 解析出的浏览器。设置 `DISABLE_USERAGENT=true` 时仅管理员可见。
    */
   browser?: string;
 
   /**
-   * User location
+   * Operating system derived from the User-Agent. With `DISABLE_USERAGENT=true`, only
+   * administrators receive this field.
    *
-   * Not available with `DISABLE_USERAGENT=true` 用户位置
-   *
-   * `DISABLE_USERAGENT=true` 时不可用
+   * 从 UA 解析出的操作系统。设置 `DISABLE_USERAGENT=true` 时仅管理员可见。
    */
   os?: string;
 
@@ -177,10 +182,10 @@ export interface BaseWalineResponseComment {
 export interface WalineChildComment extends BaseWalineResponseComment {
   /** Parent comment id */
 
-  pid: number;
+  pid: string | number;
 
   /** Root comment id */
-  rid: number;
+  rid: string | number;
 
   /** User id being at */
   at?: string;

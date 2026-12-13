@@ -3,6 +3,8 @@ import { getRecentComment } from '@waline/api';
 
 import { useUserInfo } from '../composables/index.js';
 import { getRoot } from '../utils/index.js';
+import { sanitizeCommentHtml } from '../utils/markdown.js';
+import { resolveHttpUrl } from '../utils/path.js';
 
 export interface WalineRecentCommentsOptions {
   /**
@@ -70,12 +72,26 @@ export const RecentComments = ({
     token: userInfo.value.token,
   }).then((comments) => {
     if (root && comments.length > 0) {
-      root.innerHTML = `<ul class="wl-recent-list">${comments
-        .map(
-          (comment) =>
-            `<li class="wl-recent-item"><a href="${comment.url}">${comment.nick}</a>：${comment.comment}</li>`,
-        )
-        .join('')}</ul>`;
+      const document = root.ownerDocument;
+      const list = document.createElement('ul');
+      list.className = 'wl-recent-list';
+
+      for (const comment of comments) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        item.className = 'wl-recent-item';
+        link.textContent = comment.nick;
+
+        const target = resolveHttpUrl(comment.url, document.baseURI);
+        if (target) link.href = target;
+
+        // Render formatted comments defensively, even on older servers.
+        item.innerHTML = sanitizeCommentHtml(comment.comment);
+        item.prepend(link, document.createTextNode('：'));
+        list.append(item);
+      }
+
+      root.replaceChildren(list);
 
       return {
         comments,

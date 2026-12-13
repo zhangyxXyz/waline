@@ -135,4 +135,15 @@
   .token.inserted {
     color: #008000;
   }
+
+  .spoiler {
+    border-radius: 0.2em;
+    background-color: currentcolor;
+    cursor: help;
+    transition: background 0.5s;
+
+    &:focus {
+      background-color: transparent;
+    }
+  }
 }

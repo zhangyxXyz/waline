@@ -29,45 +29,22 @@ const REGEXP = new RegExp(
   'gmiu',
 );
 
-const COLORS = [
-  '23AC69',
-  '91C132',
-  'F19726',
-  'E8552D',
-  '1AAB8E',
-  'E1147F',
-  '2980C1',
-  '1BA1E6',
-  '9FA0A0',
-  'F19726',
-  'E30B20',
-  'E30B20',
-  'A3338B',
-];
-const cache: Record<string, string> = {};
+// Reuse the bundled Prism theme; preview sanitization removes inline styles.
+const TOKEN_CLASSES = ['string', 'function', 'number', 'keyword', 'tag', 'property'];
 
 export const defaultHighlighter = (input: string): string => {
-  let index = 0;
+  const tokens = new Map<string, string>();
 
-  return input.replace(REGEXP, (_match, word: string, comment: string) => {
-    if (comment) return `<span style="color: slategray">${comment}</span>`;
+  return input.replaceAll(REGEXP, (_match, word: string, comment: string) => {
+    if (comment) {
+      const text = comment.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+      return `<span class="token comment">${text}</span>`;
+    }
 
     if (word === '<') return '&lt;';
 
-    let color: string;
-
-    if (cache[word]) {
-      color = cache[word];
-    } else {
-      color = COLORS[index];
-      cache[word] = color;
-    }
-
-    const out = `<span style="color: #${color}">${word}</span>`;
-
-    // oxlint-disable-next-line no-plusplus
-    index = ++index % COLORS.length;
-
-    return out;
+    const token = tokens.get(word) ?? TOKEN_CLASSES[tokens.size % TOKEN_CLASSES.length];
+    tokens.set(word, token);
+    return `<span class="token ${token}">${word}</span>`;
   });
 };

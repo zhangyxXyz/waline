@@ -1,4 +1,6 @@
 const dashboardSettings = require('../service/dashboard-settings.js');
+
+const scriptValue = (value) => JSON.stringify(value ?? null).replaceAll('<', String.raw`\u003c`);
 // oxlint-disable-next-line func-names
 module.exports = function () {
   return (ctx) => {
@@ -12,14 +14,15 @@ module.exports = function () {
   </head>
   <body>
     <script>
-    window.SITE_URL = ${JSON.stringify(process.env.SITE_URL)};
-    window.SITE_NAME = ${JSON.stringify(process.env.SITE_NAME)};
-    window.WALINE_STORAGE = ${JSON.stringify(think.config('storage'))};
-    window.recaptchaV3Key = ${JSON.stringify(process.env.RECAPTCHA_V3_KEY)};
-    window.turnstileKey = ${JSON.stringify(process.env.TURNSTILE_KEY)};
-    window.oauthServices = ${JSON.stringify(ctx.state.oauthServices || [])};
-    window.authSettings = ${JSON.stringify(dashboardSettings.auth()).replaceAll('<', String.raw`\u003c`)};
-    window.serverURL = '${ctx.serverURL}/api/';
+    window.SECURE_DOMAINS = ${scriptValue(think.config('secureDomains'))};
+    window.SITE_URL = ${scriptValue(process.env.SITE_URL)};
+    window.SITE_NAME = ${scriptValue(process.env.SITE_NAME)};
+    window.WALINE_STORAGE = ${scriptValue(think.config('storage'))};
+    window.recaptchaV3Key = ${scriptValue(process.env.RECAPTCHA_V3_KEY)};
+    window.turnstileKey = ${scriptValue(process.env.TURNSTILE_KEY)};
+    window.oauthServices = ${scriptValue(ctx.state.oauthServices || [])};
+    window.authSettings = ${scriptValue(dashboardSettings.auth())};
+    window.serverURL = ${scriptValue(`${ctx.serverURL}/api/`)};
     </script>
     <script type="module" src="${
       process.env.WALINE_ADMIN_MODULE_ASSET_URL || '//unpkg.com/@waline/admin'

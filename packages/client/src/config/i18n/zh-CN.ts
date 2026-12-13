@@ -55,6 +55,7 @@ export default {
     '订阅本文评论',
     '订阅本站评论',
     '订阅你的评论回复',
+    '确定要删除这条评论吗？',
   ]),
   privateReply: '私密留言',
   privateReplyHint: '仅双方账户及管理员可见',

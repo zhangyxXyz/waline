@@ -4,6 +4,7 @@ import { getUserList } from '@waline/api';
 import { getLocale } from '../config/index.js';
 import type { WalineLocale } from '../typings/index.js';
 import { getRoot } from '../utils/index.js';
+import { resolveHttpUrl } from '../utils/path.js';
 
 export interface WalineUserListOptions {
   /**
@@ -39,10 +40,10 @@ export interface WalineUserListOptions {
   /**
    * 自定义 waline 语言显示
    *
-   * @see [自定义语言](https://waline.js.org/client/i18n.html)
+   * @see [自定义语言](https://waline.js.org/guide/features/i18n.html)
    *
    * Custom display language in waline
-   * @see [I18n](https://waline.js.org/en/client/i18n.html)
+   * @see [I18n](https://waline.js.org/en/guide/features/i18n.html)
    */
   locale?: WalineLocale;
 
@@ -77,10 +78,10 @@ export const UserList = ({
   serverURL,
   count,
   locale,
-  lang = navigator.language,
+  lang = typeof navigator === 'undefined' ? 'en-US' : navigator.language,
   mode = 'list',
 }: WalineUserListOptions): Promise<WalineUserListResult> => {
-  const root = getRoot(el);
+  const root = typeof document === 'undefined' ? null : getRoot(el);
   const controller = new AbortController();
 
   return getUserList({
@@ -103,40 +104,67 @@ export const UserList = ({
       ...(typeof locale === 'object' ? locale : {}),
     };
 
-    root.innerHTML = `<ul class="wl-user-${mode}">${users
-      .map((user, index) =>
-        [
-          `<li class="wl-user-item" aria-label="${user.nick}">`,
-          user.link ? `<a href="${user.link}" target="_blank">` : '',
-          '<div class="wl-user-avatar">',
-          `<img src="${user.avatar}" alt="${user.nick}">`,
-          `<span class="wl-user-badge">${index + 1}</span>`,
-          '</div>',
-          '<div class="wl-user-meta">',
-          '<div class="wl-user-name">',
-          user.nick,
-          typeof user.level === 'number'
-            ? `<span class="wl-badge">${
-                localeData[`level${user.level}`] ?? `Level ${user.level}`
-              }</span>`
-            : '',
-          user.label ? `<span class="wl-badge">${user.label}</span>` : '',
-          '</div>',
-          user.link,
-          '</div>',
-          user.link ? '</a>' : '',
-          '</li>',
-        ]
-          .filter(Boolean)
-          .join(''),
-      )
-      .join('')}</ul>`;
+    const doc = root.ownerDocument;
+    const list = doc.createElement('ul');
+    list.className = mode === 'wall' ? 'wl-user-wall' : 'wl-user-list';
+
+    const badge = (text: string, className = 'wl-badge'): HTMLSpanElement => {
+      const element = doc.createElement('span');
+      element.className = className;
+      element.textContent = text;
+      return element;
+    };
+
+    const userMeta = (user: WalineUser): HTMLDivElement => {
+      const meta = doc.createElement('div');
+      meta.className = 'wl-user-meta';
+      const name = doc.createElement('div');
+      name.className = 'wl-user-name';
+      name.textContent = user.nick;
+      if (typeof user.level === 'number') {
+        name.append(badge(localeData[`level${user.level}`] ?? `Level ${user.level}`));
+      }
+      if (user.label) name.append(badge(user.label));
+      meta.append(name, user.link || '');
+      return meta;
+    };
+
+    const userAvatar = (user: WalineUser, index: number): HTMLDivElement => {
+      const avatar = doc.createElement('div');
+      avatar.className = 'wl-user-avatar';
+      const image = doc.createElement('img');
+      const src = resolveHttpUrl(user.avatar, doc.baseURI);
+      if (src) image.src = src;
+      image.alt = user.nick;
+      avatar.append(image, badge(String(index + 1), 'wl-user-badge'));
+      return avatar;
+    };
+
+    for (const [index, user] of users.entries()) {
+      const item = doc.createElement('li');
+      item.className = 'wl-user-item';
+      item.setAttribute('aria-label', user.nick);
+
+      let content: HTMLElement = item;
+      const href = resolveHttpUrl(user.link, doc.baseURI);
+      if (href) {
+        const link = doc.createElement('a');
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'ugc nofollow noopener noreferrer';
+        item.append(link);
+        content = link;
+      }
+      content.append(userAvatar(user, index), userMeta(user));
+      list.append(item);
+    }
+    root.replaceChildren(list);
 
     return {
       users,
       destroy: (): void => {
         controller.abort();
-        root.innerHTML = '';
+        list.remove();
       },
     };
   });

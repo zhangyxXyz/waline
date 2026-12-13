@@ -1,7 +1,7 @@
 # Seiun releases
 
 `Release Waline` (`workflows/release.yml`) is the release entry point. Select a
-version tag such as `v1.41.6-seiun` when running it manually, then choose `all`,
+version tag such as `v1.43.8-seiun` when running it manually, then choose `all`,
 `client`, `admin`, `server`, or `backend` (admin + server) in `scope`.
 The tagged commit must be on `dev`. A `[backend]` commit marker selects backend
 on tag pushes while preserving the existing client release assets.
@@ -38,6 +38,26 @@ does not update those assets in an already deployed server.
 
 Publishing does not deploy a server or update the blog. Download and verify the
 client release before updating the theme snapshot and rebuilding local dev.
+
+## v1.43.8-seiun
+
+This is a fork release. Client 3.16.3-seiun, admin 0.36.2-seiun and API
+1.1.3-seiun incorporate upstream changes through `walinejs/waline@35bce29d`.
+The server keeps the fork's ThinkJS controllers and MySQL visibility checks.
+It backports selected fixes for authentication, comment access and storage
+without switching to the upstream core or requiring a schema change.
+
+- For [CVE-2026-64670](https://github.com/advisories/GHSA-crj3-q72p-ggqm),
+  other authors' edits have no preview, edit drafts stay isolated and
+  DOMPurify sanitizes rendered Markdown before a preview is mounted.
+- For [CVE-2026-64671](https://github.com/advisories/GHSA-7w94-hxwm-gg99),
+  UserList renders commenter fields as text and checks link and avatar URLs.
+- Configure `SERVER_URL` with the canonical HTTPS origin of the comment service
+  for password reset emails. Include the blog and dashboard hostnames in
+  `SECURE_DOMAINS`. Login popups require a trusted referrer.
+- Deploy the image by digest, switch the external admin bundle if configured,
+  and rebuild any blog that bundles the client. Keep the previous release,
+  image digest and admin symlink target for rollback.
 
 ## One-container deployment with independent admin assets
 

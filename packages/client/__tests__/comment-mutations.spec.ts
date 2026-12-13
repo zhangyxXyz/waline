@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { ScriptTarget, transpileModule } from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { createDraftStore } from '../src/composables/drafts.js';
+import { applyCommentSubmission } from '../src/utils/commentSubmission.js';
 
 interface TestComment {
   objectId: number;
@@ -52,6 +53,11 @@ const fixture = () => {
     visibility: 'private',
   });
   const bindings = {
+    computed,
+    applyCommentSubmission,
+    contextVersion: ref(0),
+    i18n: ref({ deleteConfirm: 'Confirm deletion?' }),
+    actionError: ref(''),
     data,
     reply,
     edit,
@@ -74,13 +80,30 @@ const fixture = () => {
   // oxlint-disable-next-line no-new-func, typescript/no-implied-eval, typescript/no-unsafe-call
   const handlers = new Function(
     ...Object.keys(bindings),
-    `let contextVersion = 0; ${code}; return { onDelete, onSubmit, changeContext: () => contextVersion++ };`,
+    `${code}; return { onDelete, onSubmit: onSubmit.value, changeContext: () => contextVersion.value++ };`,
   )(...Object.values(bindings)) as {
     onDelete: (comment: TestComment) => Promise<void>;
-    onSubmit: (comment: TestComment) => void;
+    onSubmit: (result: {
+      comment: TestComment;
+      operation: { type: 'post' | 'reply' };
+      path: string;
+      serverURL: string;
+    }) => void;
     changeContext: () => void;
   };
-  return { ...bindings, ...handlers, notify };
+  return {
+    ...bindings,
+    ...handlers,
+    notify,
+    onSubmit: (comment: TestComment): void => {
+      handlers.onSubmit({
+        comment,
+        operation: { type: comment.rid == null ? 'post' : 'reply' },
+        path: bindings.config.value.path,
+        serverURL: bindings.config.value.serverURL,
+      });
+    },
+  };
 };
 const settle = async (): Promise<void> => {
   await Promise.resolve();
@@ -164,6 +187,14 @@ describe('comment mutations', () => {
     await settle();
     expect(f.data.value.map((comment) => comment.level)).toStrictEqual([1, 1, 1]);
     expect(f.count.value).toBe(4);
+  });
+
+  it('does not apply a late submission from a previous account or page', () => {
+    const f = fixture();
+    f.changeContext();
+    f.onSubmit(root(4));
+    expect(f.count.value).toBe(3);
+    expect(f.getComment).not.toHaveBeenCalled();
   });
 
   it('updates reply counts and reloads every already loaded page', async () => {

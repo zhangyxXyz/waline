@@ -33,6 +33,8 @@ const load = (name) => {
     require: (id) => {
       if (id.endsWith('rest.js') || id.endsWith('base.js')) return class {};
       if (id.includes('dashboard-settings')) return store;
+      if (id.endsWith('oauth-redirect.js'))
+        return require(path.join(root, 'utils/oauth-redirect.js'));
       if (id === 'jsonwebtoken') return { sign: () => 'signed-token' };
       if (id.includes('markdown')) return { getMarkdownParser: () => (value) => value };
       return {};
@@ -50,7 +52,7 @@ const instance = (Controller, user, query = {}) =>
       },
     },
     get: (key) => (key ? query[key] : query),
-    config: () => ({ oauthUrl: 'https://example.invalid' }),
+    config: () => ({ oauthUrl: 'https://example.invalid', secureDomains: ['example.invalid'] }),
     locale: (value) => value,
     success: (value) => value,
     jsonOrSuccess: (value) => value,

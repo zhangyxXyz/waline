@@ -86,7 +86,9 @@ const transport = (table) => {
       if (group) sql += ` GROUP BY ${group.join(',')}`;
       if (order) {
         sql += ` ORDER BY ${Object.entries(order)
-          .map(([key, value]) => `"${key}" ${value}`)
+          .map(([key, value]) =>
+            key === 'COALESCE(`sticky`, 0)' ? `${key} ${value}` : `"${key}" ${value}`,
+          )
           .join(',')}`;
       }
       if (limit != null) sql += ` LIMIT ${Number(limit)} OFFSET ${Number(offset)}`;
@@ -297,6 +299,26 @@ describe('private reply access', () => {
     expect(JSON.stringify(await json('/api/comment?type=recent&count=1', id))).not.toContain(
       'PRIVATE_SENTINEL',
     );
+  });
+
+  it('only sends the editable source to an author or administrator', async () => {
+    for (const viewer of [undefined, 1, 3]) {
+      const { data } = await json('/api/comment?path=/post', viewer);
+      expect(data.data[0]).not.toHaveProperty('orig');
+    }
+    for (const viewer of [2, 4]) {
+      const { data } = await json('/api/comment?path=/post', viewer);
+      expect(data.data[0].orig).toBe('public root');
+    }
+  });
+
+  it.each(['waiting', 'spam'])('does not return %s comments through likes', async (status) => {
+    db.prepare('UPDATE Comment SET status=? WHERE id=1').run(status);
+    for (const viewer of [undefined, 3]) {
+      const response = await request('/api/comment/1', viewer, 'PUT', { like: true });
+      expect(response.status).toBe(404);
+    }
+    expect(db.prepare('SELECT "like" AS likes FROM Comment WHERE id=1').get().likes).toBe(0);
   });
 
   it.each([1, 2, 4])('shows private replies to participant/admin %s', async (id) => {

@@ -29,6 +29,7 @@ const alwaysBundle = [
   '@waline/api',
   '@webc.site/math',
   'autosize',
+  'dompurify',
   'marked',
   'marked-highlight',
   'recaptcha-v3',
@@ -51,6 +52,7 @@ const commonOptions: UserConfig = {
   minify: true,
   sourcemap: true,
   target: ['node22', 'baseline-widely-available'],
+  tsconfig: '../../tsconfig.json',
   define,
   treeshake: {
     moduleSideEffects: false,

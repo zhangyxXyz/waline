@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const dashboard = require('../service/dashboard-settings.js');
+const validateRedirect = require('../utils/oauth-redirect.js');
 
 module.exports = class OAuthController extends think.Controller {
   constructor(ctx) {
@@ -8,12 +9,20 @@ module.exports = class OAuthController extends think.Controller {
   }
 
   async indexAction() {
-    const { code, state, type, redirect } = this.get();
-    const { oauthUrl } = this.config();
+    const { code, state, type, redirect: destination } = this.get();
+    const { oauthUrl, secureDomains } = this.config();
+    const redirect = destination
+      ? validateRedirect(destination, { serverUrl: process.env.SERVER_URL, secureDomains })
+      : undefined;
+    if (destination && !redirect) return this.ctx.throw(400, 'Invalid OAuth redirect');
+    if ([code, state].some((value) => value !== undefined && typeof value !== 'string')) {
+      return this.ctx.throw(400, 'Invalid OAuth callback');
+    }
     const current = this.ctx.state.userInfo;
     const binding = Boolean(current?.objectId);
     if (
-      !this.ctx.state.oauthServices.some((service) => service.name === type) ||
+      typeof type !== 'string' ||
+      !this.ctx.state.oauthServices?.some((service) => service.name === type) ||
       !/^[a-z][a-z0-9_-]*$/u.test(type || '') ||
       !dashboard.provider(type, binding ? 'bind' : 'login')
     ) {
@@ -59,18 +68,25 @@ module.exports = class OAuthController extends think.Controller {
       },
     }).then((resp) => resp.json());
 
-    if (!user?.id) {
-      return this.fail(user);
+    if (
+      !((typeof user?.id === 'string' && user.id.length > 0) || Number.isSafeInteger(user?.id)) ||
+      ['email', 'name', 'url', 'avatar'].some(
+        (key) => user[key] !== undefined && typeof user[key] !== 'string',
+      )
+    ) {
+      return this.fail('Invalid OAuth identity');
     }
 
-    const userBySocial = await this.modelInstance.select({ [type]: user.id });
+    const socialId = String(user.id);
+    const userBySocial = await this.modelInstance.select({ [type]: socialId });
 
     // when the social account has been linked, then redirect to this linked account profile page. It may be current account or another.
     // If it's another account, user should unlink the social type in that account and then link it.
     if (!think.isEmpty(userBySocial)) {
       if (userBySocial[0].type === 'banned') return this.ctx.throw(403);
-      if (binding && String(current.objectId) !== String(userBySocial[0].objectId))
-        {return this.ctx.throw(409);}
+      if (binding && String(current.objectId) !== String(userBySocial[0].objectId)) {
+        return this.ctx.throw(409);
+      }
       const token = jwt.sign(userBySocial[0].objectId, this.config('jwtKey'));
 
       if (redirect) {
@@ -83,7 +99,7 @@ module.exports = class OAuthController extends think.Controller {
 
     // when login user link social type, then update data
     if (!think.isEmpty(current)) {
-      const updateData = { [type]: user.id };
+      const updateData = { [type]: socialId };
 
       if (!current.avatar && user.avatar) {
         updateData.avatar = user.avatar;
@@ -98,15 +114,16 @@ module.exports = class OAuthController extends think.Controller {
     }
 
     // when user has not login, then we create account by the social type!
-    if (!dashboard.auth().registration)
-      {return this.ctx.throw(403, this.locale('Registration is closed'));}
+    if (!dashboard.auth().registration) {
+      return this.ctx.throw(403, this.locale('Registration is closed'));
+    }
     const count = await this.modelInstance.count();
     const data = {
       display_name: user.name,
       email: user.email,
       url: user.url,
       avatar: user.avatar,
-      [type]: user.id,
+      [type]: socialId,
       password: this.hashPassword(Math.random()),
       type: think.isEmpty(count) ? 'administrator' : 'guest',
     };
@@ -120,6 +137,6 @@ module.exports = class OAuthController extends think.Controller {
     // and then generate token!
     const token = jwt.sign(cmtUser.objectId, this.config('jwtKey'));
 
-    this.redirect(`${redirect}${redirect.includes('?') ? '&' : '?'}token=${token}`);
+    this.redirect(think.buildUrl(redirect, { token }));
   }
 };

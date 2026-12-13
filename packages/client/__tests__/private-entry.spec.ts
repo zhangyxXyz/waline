@@ -162,6 +162,8 @@ describe('private comment entry', () => {
         userInfo: { value: { token: 'session', display_name: 'User', email: 'user@example.test' } },
         config: { value: { path: '/post', requiredMeta: [] } },
         content: { value: 'Private message' },
+        editor: { value: 'Private message' },
+        isSubmitting: { value: false },
         userMeta: { value: {} },
         userAgent: async () => 'test',
         props,

@@ -1,4 +1,3 @@
-/* eslint-disable typescript/no-unsafe-member-access */
 import type { BaseAPIOptions } from './utils.js';
 
 export interface UserInfo {
@@ -42,7 +41,7 @@ export interface UserInfo {
    *
    * User object ID
    */
-  objectId: number;
+  objectId: string | number;
 
   /**
    * 用户身份
@@ -83,26 +82,28 @@ export const login = ({
     `width=${width},height=${height},left=${left},top=${top},scrollbars=no,resizable=no,status=no,location=no,toolbar=no,menubar=no`,
   );
 
-  handler?.postMessage({ type: 'TOKEN', data: null }, '*');
+  if (!handler) return Promise.reject(new Error('Login popup was blocked'));
+  const { origin } = new URL(serverURL, location.href);
 
   return new Promise((resolve) => {
-    // oxlint-disable-next-line typescript/no-explicit-any
-    const receiver = ({ data }: any): void => {
-      // oxlint-disable-next-line typescript/strict-boolean-expressions
-      if (!data || typeof data !== 'object' || data.type !== 'userInfo') {
+    const receiver = (
+      event: MessageEvent<{ type?: string; data?: UserInfo & { remember: boolean } }>,
+    ): void => {
+      if (event.origin !== origin || event.source !== handler) return;
+      const { data: message } = event;
+      if (
+        message?.type !== 'userInfo' ||
+        typeof message.data?.token !== 'string' ||
+        !message.data.token
+      ) {
         return;
       }
-
-      // oxlint-disable-next-line typescript/strict-boolean-expressions
-      if (data.data.token) {
-        handler?.close();
-
-        window.removeEventListener('message', receiver);
-
-        resolve(data.data as UserInfo & { remember: boolean });
-      }
+      window.removeEventListener('message', receiver);
+      handler.close();
+      resolve(message.data);
     };
 
     window.addEventListener('message', receiver);
+    handler.postMessage({ type: 'TOKEN', data: null }, origin);
   });
 };

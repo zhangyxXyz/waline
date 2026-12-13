@@ -103,10 +103,10 @@ module.exports = class BaseLogic extends think.Logic {
       }
     }
 
-    secureDomains = think.isArray(secureDomains) ? secureDomains : [secureDomains];
-    secureDomains.push('localhost', '127.0.0.1');
     secureDomains = [
-      ...secureDomains,
+      ...(think.isArray(secureDomains) ? secureDomains : [secureDomains]),
+      'localhost',
+      '127.0.0.1',
       ...this.ctx.state.oauthServices.map(({ origin: domainOrigin }) => domainOrigin),
     ];
 
