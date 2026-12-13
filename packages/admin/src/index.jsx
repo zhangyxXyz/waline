@@ -4,12 +4,15 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { store } from './store/index.js';
 import { isTrustedOrigin } from './utils/popup.js';
+import { createTheme, ThemeContext } from './utils/theme.js';
 // oxlint-disable-next-line import/no-unassigned-import
 import './i18n.js';
 
 import './style/index.css';
 
 const run = async () => {
+  const theme = createTheme(window);
+
   await Promise.race([
     new Promise((resolve) => {
       setTimeout(resolve, 50);
@@ -58,7 +61,9 @@ const run = async () => {
 
   root.render(
     <React.StrictMode>
-      <App />
+      <ThemeContext.Provider value={theme}>
+        <App />
+      </ThemeContext.Provider>
     </React.StrictMode>,
   );
 };

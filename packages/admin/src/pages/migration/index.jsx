@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Header from '../../components/Header.jsx';
@@ -35,8 +35,33 @@ export default function Migration() {
 
   const { t } = useTranslation();
   const uploadRef = useRef(null);
+  const groupRef = useRef(null);
+  const toggleRef = useRef(null);
+  const busy = Boolean(importLoading || exportLoading);
+
+  useEffect(() => {
+    if (!importDropOpen) return;
+    const dismiss = (event) => {
+      if (!groupRef.current?.contains(event.target)) setImportDropOpen(false);
+    };
+    const escape = (event) => {
+      if (event.key === 'Escape') {
+        setImportDropOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [importDropOpen]);
 
   const importDB = (source) => {
+    setImportDropOpen(false);
     if (!confirm(t('import clear data confirm'))) {
       return;
     }
@@ -191,51 +216,55 @@ export default function Migration() {
     <>
       <Header />
       <div className="main">
-        <div className="body container">
+        <div className="body container waline-migration">
           <div className="typecho-page-title">
             <h2>{t('migration')}</h2>
           </div>
-          <div className="row typecho-page-main">
-            <div className="col-mb-12 col-tb-6" style={{ textAlign: 'center' }}>
-              <button
-                className="btn"
-                type="button"
-                style={{ height: 80, fontSize: 30, padding: '0 40px' }}
-                onClick={exportDB}
-                disabled={exportLoading}
-              >
+          <div className="typecho-page-main">
+            <div className="waline-transfer">
+              <div className="waline-transfer-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+                </svg>
+              </div>
+              <div>
+                <h3>{t('migration.exportTitle')}</h3>
+                <p>{t('migration.exportHint')}</p>
+              </div>
+              <button className="btn primary" type="button" onClick={exportDB} disabled={busy}>
                 {exportLoading ? t('exporting') : t('export')}
               </button>
             </div>
-            <div className="col-mb-12 col-tb-6" style={{ textAlign: 'center' }}>
-              <div className="btn-group btn-drop">
-                <button
-                  className="btn error"
-                  type="button"
-                  style={{ height: 80, fontSize: 30, padding: '0 40px' }}
-                  onClick={() => importDB()}
-                  disabled={importLoading}
-                >
-                  {Array.isArray(importLoading) ? t(...importLoading) : t('import')}
+            <div className="waline-transfer">
+              <div className="waline-transfer-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 15V3m-5 5 5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+                </svg>
+              </div>
+              <div>
+                <h3>{t('migration.importTitle')}</h3>
+                <p>{t('migration.importHint')}</p>
+              </div>
+              <div className="btn-group btn-drop" ref={groupRef}>
+                <button className="btn" type="button" onClick={() => importDB()} disabled={busy}>
+                  {t('import')}
                 </button>
                 <button
+                  ref={toggleRef}
                   aria-expanded={importDropOpen}
-                  aria-label={t('import from')}
-                  className="btn error dropdown-toggle"
+                  aria-controls="waline-import-sources"
+                  aria-label={t('migration.sources')}
+                  title={t('migration.sources')}
+                  className="btn dropdown-toggle"
                   type="button"
-                  style={{ height: 80, fontSize: 30, padding: '0 20px' }}
                   onClick={() => setImportDropOpen(!importDropOpen)}
-                  disabled={importLoading}
+                  disabled={busy}
                 >
-                  <i className="i-caret-down" />
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m4 6 4 4 4-4" />
+                  </svg>
                 </button>
-                <ul
-                  className="dropdown-menu"
-                  role="menu"
-                  style={{ display: importDropOpen ? 'block' : 'none' }}
-                  onClick={() => setImportDropOpen(false)}
-                  onKeyDown={() => setImportDropOpen(false)}
-                >
+                <ul className="dropdown-menu" id="waline-import-sources" hidden={!importDropOpen}>
                   {IMPORT_SOURCES.map(([source, name]) => (
                     <li key={source}>
                       <button type="button" onClick={() => importDB(source)}>
@@ -245,6 +274,7 @@ export default function Migration() {
                   ))}
                 </ul>
               </div>
+              {Array.isArray(importLoading) && <output>{t(...importLoading)}</output>}
               <input
                 ref={uploadRef}
                 onChange={importData}

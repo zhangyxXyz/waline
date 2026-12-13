@@ -1,4 +1,13 @@
 {
+  "theme.title": "外觀",
+  "theme.light": "淺色",
+  "theme.dark": "深色",
+  "theme.system": "跟隨系統",
+  "migration.exportTitle": "匯出備份",
+  "migration.exportHint": "將目前的 Waline 資料下載為 JSON 檔案。",
+  "migration.importTitle": "匯入資料",
+  "migration.importHint": "匯入會覆蓋現有評論，建議先匯出備份。",
+  "migration.sources": "從其他平台匯入",
   "management.comments.loading": "正在載入評論…",
   "management.comments.empty": "暫無符合條件的評論",
   "management.comments.error": "無法載入評論，請重新整理後再試。",

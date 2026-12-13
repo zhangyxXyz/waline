@@ -1,11 +1,13 @@
 // oxlint-disable no-underscore-dangle
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, NavLink, useNavigate } from 'react-router';
 
 import { LANGUAGE_OPTIONS } from '../locales/index.js';
 import { buildAvatar } from '../pages/manage-comments/utils.js';
+import { ThemeContext } from '../utils/theme.js';
+import ThemeSwitcher from './ThemeSwitcher.jsx';
 
 const repository = 'https://github.com/zhangyxXyz/waline';
 
@@ -14,6 +16,7 @@ export default function Header() {
   const navigate = useNavigate();
   const user = useSelector((state) => state.user);
   const { t, i18n } = useTranslation();
+  const theme = useContext(ThemeContext);
   const version = user?.__version?.replace(/^v/u, '');
   const release = /^\d+\.\d+\.\d+-seiun$/u.test(version) ? `v${version}` : null;
 
@@ -92,7 +95,20 @@ export default function Header() {
         ) : null}
 
         <div className="operate">
+          {theme && <ThemeSwitcher theme={theme} />}
           <div className="language-select">
+            <svg
+              className="waline-language-icon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" />
+            </svg>
             <select
               aria-label={t('management.language')}
               value={defaultLanguage}
@@ -117,8 +133,25 @@ export default function Header() {
           ) : null}
 
           {user?.type ? (
-            <button type="button" className="exit" onClick={onLogout}>
-              {t('logout')}
+            <button
+              type="button"
+              className="exit"
+              onClick={onLogout}
+              aria-label={t('logout')}
+              title={t('logout')}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m-7-5h12" />
+              </svg>
+              <span>{t('logout')}</span>
             </button>
           ) : null}
         </div>

@@ -1,4 +1,13 @@
 {
+  "theme.title": "外观",
+  "theme.light": "浅色",
+  "theme.dark": "深色",
+  "theme.system": "跟随系统",
+  "migration.exportTitle": "导出备份",
+  "migration.exportHint": "将当前 Waline 数据下载为 JSON 文件。",
+  "migration.importTitle": "导入数据",
+  "migration.importHint": "导入会覆盖现有评论，建议先导出备份。",
+  "migration.sources": "从其他平台导入",
   "management.comments.loading": "正在加载评论…",
   "management.comments.empty": "暂无符合条件的评论",
   "management.comments.error": "无法加载评论，请刷新后重试。",

@@ -1,4 +1,13 @@
 {
+  "theme.title": "Appearance",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "theme.system": "Use system settings",
+  "migration.exportTitle": "Export a backup",
+  "migration.exportHint": "Download your Waline data as a JSON file.",
+  "migration.importTitle": "Import data",
+  "migration.importHint": "Importing replaces existing comments. Export a backup first.",
+  "migration.sources": "Import from another platform",
   "management.comments.loading": "Loading comments…",
   "management.comments.empty": "No matching comments",
   "management.comments.error": "Unable to load comments. Please refresh the page.",
