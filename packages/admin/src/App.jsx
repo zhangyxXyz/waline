@@ -14,11 +14,39 @@ import User from './pages/user/index.jsx';
 import Visits from './pages/visits/index.jsx';
 import { store } from './store/index.js';
 
+// Draw the dots once. Only the two wave layers move, without a JS animation loop.
+const waves = (
+  <svg
+    className="waline-waves"
+    aria-hidden="true"
+    viewBox="0 0 1440 320"
+    preserveAspectRatio="none"
+  >
+    <g>
+      {Array.from({ length: 14 }, (_, row) => (
+        <path
+          key={row}
+          d={`M-160 ${90 + row * 14} C280 ${-130 + row * 22} 630 ${470 - row * 8} 1060 ${150 + row * 5} S1480 ${25 + row * 16} 1620 ${140 + row * 11}`}
+        />
+      ))}
+    </g>
+    <g>
+      {Array.from({ length: 10 }, (_, row) => (
+        <path
+          key={row}
+          d={`M-160 ${190 + row * 10} Q200 ${390 - row * 7} 630 ${180 + row * 7} T1620 ${150 + row * 20}`}
+        />
+      ))}
+    </g>
+  </svg>
+);
+
 export default function App() {
   const basePath = location.pathname.match(/(.*?)\/ui/u)?.[1] ?? '/';
 
   return (
     <Provider store={store}>
+      {waves}
       <Router basename={basePath}>
         <Routes>
           <Route

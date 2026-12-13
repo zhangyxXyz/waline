@@ -6,7 +6,7 @@ body {
 
 :root {
   color-scheme: light;
-  --wa-bg: #eef3fc;
+  --wa-bg: #f2f5fa;
   --wa-surface: #f9fbff;
   --wa-surface-strong: #fff;
   --wa-surface-soft: #edf2fc;
@@ -17,11 +17,6 @@ body {
   --wa-glass: rgb(255 255 255 / 67%);
   --wa-glass-edge: rgb(255 255 255 / 92%);
   --wa-header: rgb(250 252 255 / 68%);
-  --wa-halo-west: #bdd8ff;
-  --wa-halo-east: #dbd3ff;
-  --wa-halo-low: #c6efef;
-  --wa-star: rgb(72 116 207 / 30%);
-  --wa-orbit: rgb(91 120 192 / 10%);
   --wa-text: #172945;
   --wa-text-soft: #51637c;
   --wa-accent: #486aea;
@@ -42,7 +37,7 @@ body {
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --wa-bg: #0c1222;
+  --wa-bg: #101625;
   --wa-surface: #182239;
   --wa-surface-strong: #222e48;
   --wa-surface-soft: #111b30;
@@ -53,11 +48,6 @@ body {
   --wa-glass: rgb(21 30 51 / 71%);
   --wa-glass-edge: rgb(188 209 255 / 17%);
   --wa-header: rgb(13 21 39 / 72%);
-  --wa-halo-west: #223e71;
-  --wa-halo-east: #392b64;
-  --wa-halo-low: #113349;
-  --wa-star: rgb(193 214 255 / 44%);
-  --wa-orbit: rgb(173 199 255 / 9%);
   --wa-text: #ecf2ff;
   --wa-text-soft: #adbbd2;
   --wa-accent: #80abff;
@@ -78,40 +68,55 @@ body.waline-body {
   accent-color: var(--wa-accent);
 }
 
-/* Keep the sky outside the scrolling content and off the text layer. */
-.waline-body::before,
-.waline-body::after {
-  content: '';
+.waline-waves {
   position: fixed;
   z-index: -1;
-  inset: 0;
+  inset: auto 0 0;
+  width: 100%;
+  height: min(38vh, 360px);
+  overflow: hidden;
   pointer-events: none;
+  fill: none;
+  stroke: var(--wa-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 0.1 9;
+  stroke-linecap: round;
+  opacity: 0.22;
+  mask-image: linear-gradient(transparent, black 34%, black 76%, transparent);
 }
 
-.waline-body::before {
-  background:
-    radial-gradient(ellipse 60% 70% at 6% 1%, var(--wa-halo-west), transparent),
-    radial-gradient(ellipse 54% 75% at 96% 27%, var(--wa-halo-east), transparent),
-    radial-gradient(ellipse 65% 65% at 32% 105%, var(--wa-halo-low), transparent), var(--wa-bg);
+.waline-waves path {
+  vector-effect: non-scaling-stroke;
 }
 
-.waline-body::after {
-  background:
-    radial-gradient(
-      ellipse 95% 90% at 78% -12%,
-      transparent calc(100% - 1px),
-      var(--wa-orbit) 100%,
-      transparent calc(100% + 1px)
-    ),
-    radial-gradient(
-      ellipse 90% 100% at 91% -14%,
-      transparent calc(100% - 1px),
-      var(--wa-orbit) 100%,
-      transparent calc(100% + 1px)
-    ),
-    radial-gradient(circle at 27px 36px, var(--wa-star) 0.7px, transparent 1.3px) 0 0 / 207px 171px,
-    radial-gradient(circle at 57px 91px, var(--wa-star) 1px, transparent 1.6px) 0 0 / 311px 233px,
-    radial-gradient(circle at 135px 55px, var(--wa-star) 0.5px, transparent 1px) 0 0 / 137px 113px;
+.waline-waves g + g {
+  opacity: 0.58;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .waline-waves g {
+    animation: waline-swell 19s ease-in-out infinite alternate;
+  }
+
+  .waline-waves g + g {
+    animation-duration: 25s;
+    animation-direction: alternate-reverse;
+  }
+}
+
+@keyframes waline-swell {
+  from {
+    transform: translate(-7%, 3%);
+  }
+  to {
+    transform: translate(7%, -3%);
+  }
+}
+
+@media (max-width: 720px), (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .waline-waves {
+    display: none;
+  }
 }
 
 a,
