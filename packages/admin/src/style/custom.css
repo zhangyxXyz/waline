@@ -76,16 +76,6 @@ body.waline-body {
   height: min(82vh, 880px);
   pointer-events: none;
   mask-image: linear-gradient(transparent, black 18%, black 85%, transparent);
-  animation: waline-swell 14s ease-in-out infinite alternate;
-}
-
-@keyframes waline-swell {
-  from {
-    transform: translateY(-2%);
-  }
-  to {
-    transform: translateY(2%);
-  }
 }
 
 @media (max-width: 720px), (prefers-reduced-motion: reduce), (forced-colors: active) {
